@@ -1,5 +1,23 @@
 [
  {
+  "title": "从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相",
+  "url": "/2026/11/29/%E4%BB%8E%E4%B8%80%E8%A1%8C%20loss.backward%28%29%20%E8%AF%B4%E8%B5%B7%EF%BC%9APyTorch%20%E8%87%AA%E5%8A%A8%E6%B1%82%E5%AF%BC%E7%9A%84%E6%BA%90%E7%A0%81%E7%BA%A7%E6%8B%86%E8%A7%A3%E4%B8%8E%E5%BC%A0%E9%87%8F%E8%AE%A1%E7%AE%97%E7%9C%9F%E7%9B%B8/",
+  "date": "2026-11-29",
+  "year": 2026,
+  "month": 11,
+  "day": 29,
+  "category": "python",
+  "tags": [
+   "python",
+   "fastapi",
+   "async",
+   "django",
+   "source-code"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=9948",
+  "excerpt": "引言 先看一段几乎所有 PyTorch 教程都会出现的代码： loss = criterion(model(x), y) loss.backward() optimizer.step() optimizer.zero_grad() 三行代码，训练就转起来了。但如果你带过团队，一定遇到过这些\\"
+ },
+ {
   "title": "别再用 Deployment 直接滚动更新了：从 Argo Rollouts 源码拆解金丝雀与蓝绿的真实边界",
   "url": "/2026/11/28/%E5%88%AB%E5%86%8D%E7%94%A8%20Deployment%20%E7%9B%B4%E6%8E%A5%E6%BB%9A%E5%8A%A8%E6%9B%B4%E6%96%B0%E4%BA%86%EF%BC%9A%E4%BB%8E%20Argo%20Rollouts%20%E6%BA%90%E7%A0%81%E6%8B%86%E8%A7%A3%E9%87%91%E4%B8%9D%E9%9B%80%E4%B8%8E%E8%93%9D%E7%BB%BF%E7%9A%84%E7%9C%9F%E5%AE%9E%E8%BE%B9%E7%95%8C/",
   "date": "2026-11-28",

@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相 | 小曾博客</title>
+  <meta name="description" content="从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相 引言 先看一段几乎所有 PyTorch 教程都会出现的代码： loss = criterion(model(x), y) loss.backward() optimizer.step() optimizer.zero_grad() 三行代码，训练就转起来了。但如果你带过团队，一定遇到过这些\"灵异事件\"">
+  <meta name="keywords" content="python,fastapi,async,django,source-code">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相">
+  <meta name="twitter:description" content="从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相 引言 先看一段几乎所有 PyTorch 教程都会出现的代码： loss = criterion(model(x), y) loss.backward() optimizer.step() optimizer.zero_grad() 三行代码，训练就转起来了。但如果你带过团队，一定遇到过这些\"灵异事件\"">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=9948">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相 引言 先看一段几乎所有 PyTorch 教程都会出现的代码： loss = criterion(model(x), y) loss.backward() optimizer.step() optimizer.zero_grad() 三行代码，训练就转起来了。但如果你带过团队，一定遇到过这些\"灵异事件\"">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=9948">
+  <meta property="article:published_time" content="2026-11-29T03:18:03.000Z">
+  <meta property="article:modified_time" content="2026-11-29T03:18:03.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#从一行-loss-backward-说起-PyTorch-自动求导的源码级拆解与张量计算真相"><span class="toc-text">从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-厨房-订单与传菜"><span class="toc-text">核心概念：厨房、订单与传菜</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析"><span class="toc-text">源码/原理深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-张量的-肉-与-刀-Storage-View-与算子分发"><span class="toc-text">1. 张量的"肉"与"刀"：Storage、View 与算子分发</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-计算图怎么-长-出来-set-history-与-next-edges"><span class="toc-text">set_history 与 next_edges_">2. 计算图怎么"长"出来：set_history 与 next_edges_</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-反向引擎-拓扑序-线程池与-就绪计数"><span class="toc-text">3. 反向引擎：拓扑序、线程池与"就绪计数"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#4-图的生命周期-为什么你的显存会-悄悄泄漏"><span class="toc-text">4. 图的生命周期：为什么你的显存会"悄悄泄漏"</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-手写一个-autograd-Function-看清反向怎么被调用"><span class="toc-text">示例 1：手写一个 autograd.Function，看清反向怎么被调用</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-用-torch-autograd-grad-做二阶导与梯度惩罚"><span class="toc-text">torch.autograd.grad 做二阶导与梯度惩罚">示例 2：用 torch.autograd.grad 做二阶导与梯度惩罚</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-FastAPI-异步推理服务里-正确隔离-autograd-与线程"><span class="toc-text">示例 3：FastAPI 异步推理服务里，正确隔离 autograd 与线程</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-PyTorch-动态图-vs-静态图-vs-JAX"><span class="toc-text">方案对比：PyTorch 动态图 vs 静态图 vs JAX</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=9948)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-11-29"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-11-29</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-11-29"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-11-29</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">python</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="从一行-loss-backward-说起-PyTorch-自动求导的源码级拆解与张量计算真相"><a href="#从一行-loss-backward-说起-PyTorch-自动求导的源码级拆解与张量计算真相" class="headerlink" title="从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相"></a>从一行 loss.backward() 说起：PyTorch 自动求导的源码级拆解与张量计算真相</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>先看一段几乎所有 PyTorch 教程都会出现的代码：</p>
+<figure class="highlight python"><pre><code class="language-python">loss = criterion(model(x), y)
+loss.backward()
+optimizer.step()
+optimizer.zero_grad()</code></pre></figure>
+<p>三行代码，训练就转起来了。但如果你带过团队，一定遇到过这些"灵异事件"：</p>
+<ul>
+<li>训练到第三轮 loss 突然变成 <code>nan</code>，查了半天发现是某个 <code>detach()</code> 漏了；</li>
+</ul>
+<ul>
+<li>显存随 step 线性增长，最后 OOM，原因是 <code>.item()</code> 忘了用，导致计算图被意外持有；</li>
+</ul>
+<ul>
+<li>自定义的 <code>autograd.Function</code> 在 <code>torch.compile</code> 下报错，或者在 <code>no_grad</code> 上下文里行为诡异；</li>
+</ul>
+<ul>
+<li>用 FastAPI 把一个推理接口包成异步服务，<code>async def</code> 里塞了同步的 <code>model(x)</code>，QPS 直接腰斩。</li>
+</ul>
+<p>这些问题表面上是"调 API 没调对"，根子上是对 <strong>PyTorch 的两套核心机制</strong>——张量计算和自动求导——缺乏源码级的理解。很多人把 <code>backward()</code> 当成黑盒魔法，实际上它的逻辑相当朴素：<strong>一张动态构建的计算图、一套反向遍历的拓扑序、一个按链式法则累积的梯度字典</strong>。</p>
+<p>本文就从这个 <code>backward()</code> 出发，拆开 PyTorch 的 <code>torch/csrc/autograd</code> 与 <code>torch/_C</code> 里的核心实现，讲清楚三件事：张量的内存视图与算子分发、计算图的构建与释放时机、反向传播的引擎调度。最后给出三个可直接运行的示例和一组踩坑清单。</p>
+<hr>
+<h2 id="核心概念-厨房-订单与传菜"><a href="#核心概念-厨房-订单与传菜" class="headerlink" title="核心概念：厨房、订单与传菜"></a>核心概念：厨房、订单与传菜</h2>
+<p>在讲源码之前，先建立一个心智模型。</p>
+<p>把一次前向传播想象成<strong>餐厅后厨做菜</strong>：</p>
+<ul>
+<li><strong>张量（Tensor）</strong> 是食材。食材本身有"重量"和"成分"（数据与 dtype），但更重要的是它有一个<strong>存放位置</strong>（storage）和一个<strong>切片方式</strong>（view/stride）。同一块牛肉可以切片、可以剁丁，物理上还是那块肉——这就是 <code>view</code> 与 <code>reshape</code> 的区别。</li>
+</ul>
+<ul>
+<li><strong>计算图（Computation Graph）</strong> 是订单流水。每做一道工序（加、乘、ReLU），后厨就在订单上记一笔：这道菜用了哪些食材、由哪个厨师（<code>Function</code>）做的、上一道工序是谁。这张订单是<strong>边做边记</strong>的，这就是"动态图"。</li>
+</ul>
+<ul>
+<li><strong>自动求导（Autograd）</strong> 是结账时的<strong>反向追溯</strong>。客人说"这道菜咸了"，后厨要按订单倒着追：盐放多了 → 盐是哪个供应商 → 供应商的配额怎么调。每一步都遵循链式法则，把"责任"（梯度）一层层往回分摊。</li>
+</ul>
+<ul>
+<li><strong><code>requires_grad</code></strong> 是"这道食材需要溯源吗"。标记了才记订单，没标记就只是普通食材，不参与结账追溯。</li>
+</ul>
+<p>技术上精确定义：</p>
+<table>
+<thead>
+<tr>
+<th>概念</th>
+<th>技术定义</th>
+<th>源码位置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Tensor</td>
+<td>多维数组 + <code>TensorImpl</code>（含 <code>storage</code>、<code>sizes</code>、<code>strides</code>、<code>AutogradMeta</code>）</td>
+<td><code>c10/core/TensorImpl.h</code></td>
+</tr><tr>
+<td>计算图节点</td>
+<td><code>Node</code> 子类，具体算子为 <code>Function</code>，记录 <code>next_edges_</code></td>
+<td><code>torch/csrc/autograd/function.h</code></td>
+</tr><tr>
+<td>图构建</td>
+<td>算子前向时调用 <code>set_history</code>/<code>grad_fn</code> 挂接</td>
+<td><code>torch/csrc/autograd/variable.cpp</code></td>
+</tr><tr>
+<td>反向引擎</td>
+<td><code>Engine::execute</code>，基于拓扑序的线程池调度</td>
+<td><code>torch/csrc/autograd/engine.cpp</code></td>
+</tr></tbody></table>
+<p>关键认知：<strong>PyTorch 的图不是预先定义的，而是前向执行过程中"顺手"长出来的</strong>。每个 <code>requires_grad=True</code> 的张量带一个 <code>AutogradMeta</code>，里面存着 <code>grad_fn</code>（指向产生它的 <code>Function</code> 节点）和 <code>grad</code>（累积的梯度）。反向传播就是从 loss 的 <code>grad_fn</code> 出发，沿 <code>next_edges_</code> 反向遍历。</p>
+<hr>
+<h2 id="源码-原理深度分析"><a href="#源码-原理深度分析" class="headerlink" title="源码/原理深度分析"></a>源码/原理深度分析</h2>
+<h3 id="1-张量的-肉-与-刀-Storage-View-与算子分发"><a href="#1-张量的-肉-与-刀-Storage-View-与算子分发" class="headerlink" title="1. 张量的"肉"与"刀"：Storage、View 与算子分发"></a>1. 张量的"肉"与"刀"：Storage、View 与算子分发</h3>
+<p>先看一个容易翻车的点：</p>
+<figure class="highlight python"><pre><code class="language-python">a = torch.arange(12).reshape(3, 4)
+b = a.view(4, 3)        # 共享 storage
+c = a.contiguous()      # 可能复制
+print(a.data_ptr() == b.data_ptr())  # True</code></pre></figure>
+<p><code>reshape</code> 返回的是<strong>视图</strong>：新的 <code>TensorImpl</code>，但 <code>storage</code> 指向同一块内存，只是 <code>sizes</code> 和 <code>strides</code> 变了。在 C++ 层，<code>TensorImpl</code> 持有 <code>Storage</code> 的引用计数，视图操作只改元数据。这也是为什么对视图原地写会"污染"原张量——它们根本就是同一块肉。</p>
+<p>算子分发（dispatcher）是另一个高频误解点。当你写 <code>x + y</code>，实际走的是：</p>
+<div class="mermaid">
+graph TD
+    A["Python: x + y"] --> B["torch._C._TensorBase.__add__"]
+    B --> C["ATen dispatch: at::add"]
+    C --> D{"DispatchKey 判定"}
+    D -->|CPU| E["CPU kernel: add_kernel"]
+    D -->|CUDA| F["CUDA kernel"]
+    D -->|AutogradCPU| G["Autograd wrapper: AddBackward0"]
+    G --> E
+    E --> H["返回新 Tensor, 挂 grad_fn"]
+</div>
+<p>关键在 <code>DispatchKey::Autograd</code> 这一层。<strong>自动求导不是 Python 层用装饰器实现的，而是通过 dispatcher 的 fallback 机制插入的</strong>：当一个算子作用于 <code>requires_grad=True</code> 的张量时，Autograd key 会拦截，执行 <code>make_variable</code> 逻辑，把前向结果包装上对应的 <code>grad_fn</code>（如 <code>AddBackward0</code>、<code>MulBackward0</code>）。这解释了为什么 <code>torch.compile</code> 能改图、为什么自定义算子要注册 <code>autograd</code> 实现。</p>
+<h3 id="2-计算图怎么-长-出来-set-history-与-next-edges"><a href="#2-计算图怎么-长-出来-set-history-与-next-edges" class="headerlink" title="2. 计算图怎么"长"出来：<code>set_history</code> 与 <code>next_edges_</code>"></a>2. 计算图怎么"长"出来：<code>set_history</code> 与 <code>next_edges_</code></h3>
+<p>前向传播时，每个需要求导的算子都会创建一个 <code>Function</code> 节点。以乘法为例，<code>MulBackward0</code> 会在前向时保存反向需要的中间量：</p>
+<figure class="highlight cpp"><pre><code class="language-cpp">// 简化自 torch/csrc/autograd/FunctionsManual.cpp 与 generated Functions.cpp
+// MulBackward0::apply 反向时：
+// grad_input = grad_output * other
+// grad_other = grad_output * self
+// 因此前向需保存 self 与 other 的引用（或它们的值）</code></pre></figure>
+<p>节点之间的连接通过 <code>next_edges_</code> 维护，每个 <code>Edge</code> 包含 <code>(function, input_nr)</code>。当 <code>requires_grad</code> 张量作为算子输入时，<code>set_history</code> 把上游的 <code>grad_fn</code> 和输入序号塞进当前节点的 <code>next_edges_</code>。这就是"订单流水"的物理形态。</p>
+<p><strong>一个非常重要的实现细节：非叶子张量的梯度默认不保存。</strong> 反向时，中间结果的 <code>grad</code> 用完即弃，只有叶子张量（<code>is_leaf=True</code>）的 <code>.grad</code> 会被累积保留。这是显存优化的核心设计，也是为什么你 <code>print(w.grad)</code> 有时是 <code>None</code>——<code>w</code> 不是叶子，或者没参与计算。</p>
+<h3 id="3-反向引擎-拓扑序-线程池与-就绪计数"><a href="#3-反向引擎-拓扑序-线程池与-就绪计数" class="headerlink" title="3. 反向引擎：拓扑序、线程池与"就绪计数""></a>3. 反向引擎：拓扑序、线程池与"就绪计数"</h3>
+<p><code>loss.backward()</code> 最终调用 <code>Engine::execute</code>。它的核心逻辑可以概括为：</p>
+<ol>
+<li>从 <code>loss.grad_fn</code> 出发，收集所有可达节点，构建<strong>反向拓扑序</strong>（保证一个节点的所有下游都算完才轮到它）；</li>
+<li>初始化根节点的梯度为 <code>ones_like(loss)</code>（这就是为什么 <code>backward()</code> 默认对标量求导）；</li>
+<li>用<strong>多线程</strong>（<code>autograd</code> 引擎有自己的线程池）按拓扑序执行每个节点的 <code>apply</code>，把梯度写回对应 <code>Edge</code> 的 <code>grad</code> 槽位；</li>
+<li>一个节点要等<strong>所有下游边都到齐</strong>才执行——这通过 <code>dependencies_</code> 计数实现，计数归零才入队。</li>
+</ol>
+<p>用快递分拣类比：一个包裹（梯度）要发往某个中转站（节点），但中转站要等所有上游包裹都到齐才能统一打包。<code>dependencies_</code> 就是"还差几件"的计数器，归零即开工。</p>
+<div class="mermaid">
+graph TD
+    L["loss (grad=1.0)"] --> M["MulBackward0"]
+    M --> N1["AddBackward0 (branch A)"]
+    M --> N2["ReLUBackward0 (branch B)"]
+    N1 --> P["叶子 w1: 累积 .grad"]
+    N2 --> Q["叶子 w2: 累积 .grad"]
+    N2 --> R["叶子 x: 累积 .grad"]
+    style L fill:#f9f
+    style P fill:#9f9
+    style Q fill:#9f9
+    style R fill:#9f9
+</div>
+<p>注意 <code>M</code> 节点：它有两个下游分支，必须<strong>等两个分支的梯度都回流</strong>才能继续往上游传（如果它还有上游）。这正是 <code>dependencies_</code> 计数的意义，也是 <code>retain_graph</code> 参数的来源——图在反向时默认被销毁，若要二次反向（如梯度惩罚、多次 backward）必须 <code>retain_graph=True</code>。</p>
+<h3 id="4-图的生命周期-为什么你的显存会-悄悄泄漏"><a href="#4-图的生命周期-为什么你的显存会-悄悄泄漏" class="headerlink" title="4. 图的生命周期：为什么你的显存会"悄悄泄漏""></a>4. 图的生命周期：为什么你的显存会"悄悄泄漏"</h3>
+<p>反向传播完成后，引擎会<strong>主动释放</strong>中间节点的 <code>saved_tensors</code>（前向保存的中间量）和节点本身。这是 PyTorch 省显存的关键：图是"一次性"的。</p>
+<p>但以下情况会让图被意外持有，导致显存线性增长：</p>
+<ul>
+<li>把 <code>loss</code> 或带 <code>grad_fn</code> 的张量存进 list/dict 做日志；</li>
+</ul>
+<ul>
+<li>在 <code>async</code> 函数里把张量传进 <code>await</code> 之后的代码（事件循环持有引用）；</li>
+</ul>
+<ul>
+<li>用 <code>.tolist()</code> 之外的方式（如直接 <code>print(tensor)</code> 到 TensorBoard 且保留了引用）记录中间结果。</li>
+</ul>
+<p><strong>判断标准</strong>：任何带 <code>grad_fn</code> 的张量只要被 Python 侧引用，整条计算图就活着。日志记录请先 <code>.detach()</code> 或 <code>.item()</code>。</p>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<h3 id="示例-1-手写一个-autograd-Function-看清反向怎么被调用"><a href="#示例-1-手写一个-autograd-Function-看清反向怎么被调用" class="headerlink" title="示例 1：手写一个 autograd.Function，看清反向怎么被调用"></a>示例 1：手写一个 autograd.Function，看清反向怎么被调用</h3>
+<figure class="highlight python"><pre><code class="language-python">import torch
+from torch.autograd import Function
+
+class LogSumExp(Function):
+    &quot;&quot;&quot;自定义 logsumexp，验证 forward/backward 的调用时机与 saved_tensors 语义。&quot;&quot;&quot;
+
+    @staticmethod
+    def forward(ctx, x: torch.Tensor) -&gt; torch.Tensor:
+        # ctx 是上下文对象，用于在 forward 与 backward 之间传递中间量
+        m = x.max(dim=-1, keepdim=True).values          # 数值稳定：减去 max
+        shifted = x - m
+        exp_sum = shifted.exp().sum(dim=-1, keepdim=True)
+        out = m + exp_sum.log()
+        # save_for_backward 只应保存 Tensor，且会被版本号校验（in-place 修改会报错）
+        ctx.save_for_backward(shifted, exp_sum)
+        return out.squeeze(-1)
+
+    @staticmethod
+    def backward(ctx, grad_output: torch.Tensor):
+        shifted, exp_sum = ctx.saved_tensors
+        # softmax 的梯度：grad_input = grad_output * softmax(x)
+        softmax = shifted.exp() / exp_sum
+        grad_input = grad_output.unsqueeze(-1) * softmax
+        # 返回值的个数必须与 forward 的输入个数一致（ctx 不算）
+        return grad_input
+
+x = torch.randn(4, 8, requires_grad=True)
+y = LogSumExp.apply(x)
+loss = y.sum()
+loss.backward()
+
+# 用官方实现校验正确性
+x2 = x.detach().clone().requires_grad_(True)
+y2 = torch.logsumexp(x2, dim=-1)
+y2.sum().backward()
+print(&quot;自定义与官方梯度一致:&quot;, torch.allclose(x.grad, x2.grad, atol=1e-6))</code></pre></figure>
+<p><strong>要点</strong>：<code>ctx.save_for_backward</code> 保存的张量会做版本追踪，若前向之后被原地修改，反向时会抛 <code>RuntimeError</code>。这是很多"自定义算子莫名报错"的根源。</p>
+<h3 id="示例-2-用-torch-autograd-grad-做二阶导与梯度惩罚"><a href="#示例-2-用-torch-autograd-grad-做二阶导与梯度惩罚" class="headerlink" title="示例 2：用 <code>torch.autograd.grad</code> 做二阶导与梯度惩罚"></a>示例 2：用 <code>torch.autograd.grad</code> 做二阶导与梯度惩罚</h3>
+<figure class="highlight python"><pre><code class="language-python">import torch
+
+# 构造一个需要二阶导的场景：WGAN-GP 风格的梯度惩罚
+x = torch.randn(16, 4, requires_grad=True)
+w = torch.randn(4, 1, requires_grad=True)
+z = x @ w
+out = z.sum()
+
+# 一阶导：create_graph=True 让梯度本身也可求导，从而支持二阶
+(grad_w,) = torch.autograd.grad(out, w, create_graph=True)
+
+# 梯度惩罚：对 grad_w 的范数再求导
+penalty = (grad_w ** 2).sum()
+(hessian_term,) = torch.autograd.grad(penalty, w, retain_graph=False)
+
+print(&quot;grad_w:&quot;, grad_w.shape)          # [4, 1]
+print(&quot;二阶导项:&quot;, hessian_term.shape)   # [4, 1]
+
+# 常见坑：create_graph=True 后若忘记释放，图会一直增长
+# 正确做法：二阶导计算区用 with torch.no_grad() 包裹不参与的部分</code></pre></figure>
+<p><strong>要点</strong>：<code>create_graph=True</code> 会把反向过程也纳入计算图，代价是显存和算力翻倍。GAN 训练里务必只在惩罚项区间开启，其余区间 <code>with torch.no_grad()</code>。</p>
+<h3 id="示例-3-FastAPI-异步推理服务里-正确隔离-autograd-与线程"><a href="#示例-3-FastAPI-异步推理服务里-正确隔离-autograd-与线程" class="headerlink" title="示例 3：FastAPI 异步推理服务里，正确隔离 autograd 与线程"></a>示例 3：FastAPI 异步推理服务里，正确隔离 autograd 与线程</h3>
+<figure class="highlight python"><pre><code class="language-python">import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from fastapi import FastAPI
+import torch
+import torch.nn as nn
+
+app = FastAPI()
+model = nn.Sequential(nn.Linear(32, 64), nn.ReLU(), nn.Linear(64, 1)).eval()
+# CPU 密集的 forward 放到独立线程池，避免阻塞事件循环
+_executor = ThreadPoolExecutor(max_workers=4)
+
+def _sync_infer(payload: list[float]) -&gt; float:
+    # 推理路径必须 no_grad，否则白白构建计算图，显存/内存翻倍
+    with torch.no_grad():
+        x = torch.tensor(payload, dtype=torch.float32).unsqueeze(0)
+        # .item() 把张量转成 Python 标量，切断对 Tensor 的引用
+        return model(x).item()
+
+@app.post(&quot;/predict&quot;)
+async def predict(payload: list[float]) -&gt; dict:
+    loop = asyncio.get_running_loop()
+    # run_in_executor 把同步计算甩到线程池，await 期间事件循环可继续接请求
+    score = await loop.run_in_executor(_executor, _sync_infer, payload)
+    return {&quot;score&quot;: score}</code></pre></figure>
+<p><strong>要点</strong>：<code>async def</code> 里直接调 <code>model(x)</code> 会阻塞整个事件循环；<code>no_grad</code> + <code>.item()</code> 是推理服务的两把锁。这三个示例串起来，恰好覆盖了自定义算子、高阶求导、生产服务三个真实场景。</p>
+<hr>
+<h2 id="方案对比-PyTorch-动态图-vs-静态图-vs-JAX"><a href="#方案对比-PyTorch-动态图-vs-静态图-vs-JAX" class="headerlink" title="方案对比：PyTorch 动态图 vs 静态图 vs JAX"></a>方案对比：PyTorch 动态图 vs 静态图 vs JAX</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>PyTorch 动态图（eager）</th>
+<th>TensorFlow 1.x / TorchScript 静态图</th>
+<th>JAX（jit + vmap）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>图构建时机</td>
+<td>前向执行时即时构建</td>
+<td>先定义再执行</td>
+<td>函数变换时追踪</td>
+</tr><tr>
+<td>调试体验</td>
+<td>极佳，可断点逐行</td>
+<td>差，需 session/图调试</td>
+<td>中等，trace 报错难读</td>
+</tr><tr>
+<td>性能</td>
+<td>中（<code>torch.compile</code> 后接近静态）</td>
+<td>高</td>
+<td>极高（XLA 融合）</td>
+</tr><tr>
+<td>控制流</td>
+<td>原生 Python if/for</td>
+<td>需 <code>tf.cond</code>/<code>tf.while</code></td>
+<td>需 <code>lax.cond</code>，Python 控制流被 trace</td>
+</tr><tr>
+<td>反向机制</td>
+<td>动态拓扑 + 引擎调度</td>
+<td>图内嵌梯度节点</td>
+<td>函数变换 <code>grad</code>，纯函数式</td>
+</tr><tr>
+<td>适用场景</td>
+<td>研究、快速迭代、复杂控制流</td>
+<td>大规模部署、移动端</td>
+<td>高性能科研、批量变换</td>
+</tr></tbody></table>
+<p>PyTorch 的取舍很清晰：<strong>用动态图的易用性换静态图的极致性能</strong>，再用 <code>torch.compile</code>（Dynamo 抓图 + Inductor 生成 Triton/C++ kernel）把性能补回来。这也是为什么理解 eager 的图构建机制，是理解 <code>torch.compile</code> 报错（graph break）的前提——Dynamo 抓不住的东西，往往就是 autograd 的边界。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<ol>
+<li><strong>推理一律 <code>torch.no_grad()</code> 或 <code>torch.inference_mode()</code></strong>。后者更激进，连版本计数都省，但产出的张量不能再参与求导，混用要小心。</li>
+<li><strong>日志/监控里的张量先 <code>.detach()</code></strong>。任何带 <code>grad_fn</code> 的张量被持有，整张图都活着。</li>
+<li><strong><code>retain_graph=True</code> 是显存杀手</strong>，只在多次 backward 时用，用完立刻让图出作用域。</li>
+<li><strong><code>async</code> 里不跑同步推理</strong>，用 <code>run_in_executor</code> 或专门的推理服务（TorchServe/Triton）。</li>
+<li><strong>自定义 <code>Function</code> 的 <code>save_for_backward</code> 只存 Tensor</strong>，存非 Tensor 用 <code>ctx.xxx = ...</code>，且注意版本校验。</li>
+<li><strong><code>view</code> 要求内存连续</strong>，不确定时用 <code>reshape</code>；<code>contiguous()</code> 会复制，别在热路径反复调。</li>
+<li><strong>梯度累积要 <code>zero_grad</code></strong>，且注意 <code>set_to_none=True</code>（默认）比置零更省，但会让 <code>.grad</code> 变 <code>None</code>，下游代码要判空。</li>
+<li><strong>混合精度下 <code>GradScaler</code> 的 <code>unscale_</code> 时机</strong>：<code>clip_grad_norm_</code> 之前必须 <code>unscale_</code>，否则梯度被缩放，裁剪阈值失效。</li>
+</ol>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头那三行代码。<code>loss.backward()</code> 之所以"神奇"，是因为它背后有一整套精密的协作：dispatcher 在算子层拦截并挂接 <code>grad_fn</code>，前向过程顺手长出一张带 <code>next_edges_</code> 的图，反向引擎用 <code>dependencies_</code> 计数做拓扑调度，多线程执行 <code>apply</code>，最后释放中间量。理解了这条链路，<code>nan</code>、OOM、<code>detach</code> 漏写这些"灵异事件"就都变成了可推导的必然。</p>
+<p>延伸思考两个方向：其一，<code>torch.compile</code> 的 Dynamo 是如何在 eager 图构建过程中"抓图"的——它本质上是在 Python 字节码层拦截，把一段 eager 执行变成 FX Graph，遇到 autograd 边界或数据依赖控制流就 graph break；其二，如果你在做推理服务，值得对比 TorchServe、Triton Inference Server 与自建 FastAPI + 线程池的取舍，前者胜在批处理与多模型管理，后者胜在轻量与可控。张量与自动求导是地基，往上盖什么楼，取决于你的业务形态。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
