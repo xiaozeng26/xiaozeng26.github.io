@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍 | 小曾博客</title>
+  <meta name="description" content="别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍 引言 去年我接手一个订单中心的重构项目，团队里一位同学为了“灵活”，把订单快照、商品规格、优惠明细全部塞进了一张 orders 表的 jsonb 字段。上线三个月，数据量到了 8000 万行，运营要查“近 30 天华东地区购买过某类目且客单价大于 500 的用户”，这条 SQL 跑出来 4">
+  <meta name="keywords" content="database,mysql,redis,postgresql,mongodb,elasticsearch">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍">
+  <meta name="twitter:description" content="别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍 引言 去年我接手一个订单中心的重构项目，团队里一位同学为了“灵活”，把订单快照、商品规格、优惠明细全部塞进了一张 orders 表的 jsonb 字段。上线三个月，数据量到了 8000 万行，运营要查“近 30 天华东地区购买过某类目且客单价大于 500 的用户”，这条 SQL 跑出来 4">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=255">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍 引言 去年我接手一个订单中心的重构项目，团队里一位同学为了“灵活”，把订单快照、商品规格、优惠明细全部塞进了一张 orders 表的 jsonb 字段。上线三个月，数据量到了 8000 万行，运营要查“近 30 天华东地区购买过某类目且客单价大于 500 的用户”，这条 SQL 跑出来 4">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=255">
+  <meta property="article:published_time" content="2026-11-30T03:42:01.000Z">
+  <meta property="article:modified_time" content="2026-11-30T03:42:01.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别再拿-JSONB-当万能钥匙-从-PostgreSQL-内核视角重审-JSONB-窗口函数与物化视图的取舍"><span class="toc-text">别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-三个-看起来很美-的机制"><span class="toc-text">核心概念：三个“看起来很美”的机制</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#JSONB-不是文档数据库-是-可索引的二进制-JSON"><span class="toc-text">JSONB：不是文档数据库，是“可索引的二进制 JSON”</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#窗口函数-给每一行发一张-带上下文的座位表"><span class="toc-text">窗口函数：给每一行发一张“带上下文的座位表”</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#物化视图-把-算好的答案-存成一张真表"><span class="toc-text">物化视图：把“算好的答案”存成一张真表</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析"><span class="toc-text">源码/原理深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-JSONB-的索引为什么-时灵时不灵"><span class="toc-text">1. JSONB 的索引为什么“时灵时不灵”</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-窗口函数的执行器路径"><span class="toc-text">2. 窗口函数的执行器路径</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-物化视图的刷新机制"><span class="toc-text">3. 物化视图的刷新机制</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-JSONB-的正确建索引姿势-含表达式索引"><span class="toc-text">示例 1：JSONB 的正确建索引姿势（含表达式索引）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-窗口函数-复合索引-把-47-秒干到-200ms"><span class="toc-text">示例 2：窗口函数 + 复合索引，把 47 秒干到 200ms</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-物化视图-唯一索引-并发刷新"><span class="toc-text">示例 3：物化视图 + 唯一索引 + 并发刷新</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-PostgreSQL-三件套-vs-其他技术栈"><span class="toc-text">方案对比：PostgreSQL 三件套 vs 其他技术栈</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#JSONB-的-三不要"><span class="toc-text">JSONB 的“三不要”</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#窗口函数的-三要"><span class="toc-text">窗口函数的“三要”</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#物化视图的-三问"><span class="toc-text">物化视图的“三问”</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#一个组合技-JSONB-表达式索引-物化视图"><span class="toc-text">一个组合技：JSONB + 表达式索引 + 物化视图</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=255)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-11-30"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-11-30</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-11-30"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-11-30</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">database</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别再拿-JSONB-当万能钥匙-从-PostgreSQL-内核视角重审-JSONB-窗口函数与物化视图的取舍"><a href="#别再拿-JSONB-当万能钥匙-从-PostgreSQL-内核视角重审-JSONB-窗口函数与物化视图的取舍" class="headerlink" title="别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍"></a>别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>去年我接手一个订单中心的重构项目，团队里一位同学为了“灵活”，把订单快照、商品规格、优惠明细全部塞进了一张 <code>orders</code> 表的 <code>jsonb</code> 字段。上线三个月，数据量到了 8000 万行，运营要查“近 30 天华东地区购买过某类目且客单价大于 500 的用户”，这条 SQL 跑出来 47 秒。DBA 一看执行计划，满屏的 <code>Seq Scan</code>，GIN 索引压根没用上——因为查询条件里用了 <code>jsonb -> 'x' ->> 'y'</code> 这种操作符，而索引建的是 <code>jsonb_path_ops</code>。</p>
+<p>这个故事几乎每个月都会在不同团队重演一次。PostgreSQL 的 JSONB、窗口函数、物化视图，被很多人当成“银弹三件套”：JSONB 解决 schema 灵活，窗口函数解决复杂统计，物化视图解决慢查询。但<strong>它们各自都有明确的适用边界，越界使用就是给自己埋雷</strong>。本文不写入门教程，而是从内核实现的角度，讲清楚这三者“为什么快”、“什么时候会慢”、“边界在哪里”，并给出可以直接落地的最佳实践。</p>
+<hr>
+<h2 id="核心概念-三个-看起来很美-的机制"><a href="#核心概念-三个-看起来很美-的机制" class="headerlink" title="核心概念：三个“看起来很美”的机制"></a>核心概念：三个“看起来很美”的机制</h2>
+<h3 id="JSONB-不是文档数据库-是-可索引的二进制-JSON"><a href="#JSONB-不是文档数据库-是-可索引的二进制-JSON" class="headerlink" title="JSONB：不是文档数据库，是“可索引的二进制 JSON”"></a>JSONB：不是文档数据库，是“可索引的二进制 JSON”</h3>
+<p>先做一个生活类比。假设你有一间储物间：</p>
+<ul>
+<li><strong>普通 JSON（<code>json</code> 类型）</strong> 就像把东西原封不动塞进箱子，上面贴着一张“原始清单”，每次找东西都要把箱子倒出来重读一遍——保存了空格、重复 key、键的顺序，每次访问都要重新解析。</li>
+</ul>
+<ul>
+<li><strong>JSONB</strong> 则像把东西拆解、分类、编号后放进标准化的抽屉柜，重复的 key 只留最后一个，key 按长度+字典序排好，二进制存储。<strong>写入时多花力气整理，读取时按编号直达</strong>。</li>
+</ul>
+<p>技术定义上，JSONB 的存储格式是 <code>jsonb</code> 类型，内部采用类似 <code>JEntry</code> 数组 + 数据区的结构，每个 key-value 有一个定长的 entry 头，指向数据区偏移。这使得<strong>按 key 查找是二分/哈希定位，而不是线性扫描</strong>。但注意：<strong>JSONB 的索引是“表达式索引/倒排索引”，不是行内索引</strong>，这一点是很多性能问题的根源。</p>
+<h3 id="窗口函数-给每一行发一张-带上下文的座位表"><a href="#窗口函数-给每一行发一张-带上下文的座位表" class="headerlink" title="窗口函数：给每一行发一张“带上下文的座位表”"></a>窗口函数：给每一行发一张“带上下文的座位表”</h3>
+<p>窗口函数的核心是 <code>OVER()</code> 子句。可以类比成电影院检票：每个人（行）进场时，检票员会告诉你“你前面还有几个人、你后面还有几个人、你这一排总共多少人”。<strong>你不需要把整个影院的人重新排队，只需要在原有顺序上叠加一个“窗口视图”</strong>。</p>
+<p>从执行器角度看，窗口函数在 <code>WindowAgg</code> 节点中执行，它依赖下层节点已经按 <code>PARTITION BY ... ORDER BY ...</code> 排好序（通常由 <code>Sort</code> 或索引提供）。这决定了它的性能特征：<strong>排序成本是主要开销，窗口本身几乎免费</strong>。</p>
+<h3 id="物化视图-把-算好的答案-存成一张真表"><a href="#物化视图-把-算好的答案-存成一张真表" class="headerlink" title="物化视图：把“算好的答案”存成一张真表"></a>物化视图：把“算好的答案”存成一张真表</h3>
+<p>物化视图（Materialized View）本质上是<strong>一条被物化的查询结果</strong>，它把 <code>SELECT</code> 的结果持久化成堆表（heap），可以建索引、可以 <code>ANALYZE</code>。类比成餐厅的“预制菜”：提前把复杂菜品做好冷藏，客人来了直接加热上桌。<strong>代价是预制菜会过期</strong>——数据源变了，物化视图不会自动更新，必须 <code>REFRESH</code>。</p>
+<p>关键认知：<strong>物化视图不是“缓存”，它是“快照”</strong>。它没有 TTL、没有自动失效、没有增量更新（PG 原生不支持 <code>REFRESH ... CONCURRENTLY</code> 之外的增量），刷新是全量重算（除非你自己用第三方工具做增量）。</p>
+<hr>
+<h2 id="源码-原理深度分析"><a href="#源码-原理深度分析" class="headerlink" title="源码/原理深度分析"></a>源码/原理深度分析</h2>
+<h3 id="1-JSONB-的索引为什么-时灵时不灵"><a href="#1-JSONB-的索引为什么-时灵时不灵" class="headerlink" title="1. JSONB 的索引为什么“时灵时不灵”"></a>1. JSONB 的索引为什么“时灵时不灵”</h3>
+<p>JSONB 常用两种 GIN 索引 opclass：</p>
+<ul>
+<li><code>jsonb_ops</code>（默认）：为每个 key 和 value 建 entry，支持 <code>?</code>、<code>?|</code>、<code>?&</code>、<code>@></code> 等操作符。</li>
+</ul>
+<ul>
+<li><code>jsonb_path_ops</code>：只为“路径+值”的组合建 entry，体积更小、查询更快，但<strong>只支持 <code>@></code> 包含操作符</strong>。</li>
+</ul>
+<p>源码层面，GIN 索引的 entry 生成在 <code>gin_extract_jsonb</code> / <code>gin_extract_jsonb_query</code> 中。<code>jsonb_ops</code> 会为 <code>{"a":{"b":1}}</code> 生成 <code>a</code>、<code>b</code>、<code>1</code> 三个独立 entry；而 <code>jsonb_path_ops</code> 只生成 <code>a.b.1</code> 一个哈希 entry。这直接导致：</p>
+<figure class="highlight sql"><pre><code class="language-sql">-- 索引 jsonb_path_ops 下，这条能用索引
+SELECT * FROM orders WHERE payload @&gt; &#x27;{&quot;region&quot;:&quot;east&quot;}&#x27;;
+
+-- 这条退化为 Seq Scan，因为 -&gt;&gt; 是取值后比较，不是包含
+SELECT * FROM orders WHERE payload -&gt;&gt; &#x27;region&#x27; = &#x27;east&#x27;;</code></pre></figure>
+<p><strong>核心结论：<code>->></code>、<code>-></code> 这类“提取后比较”的操作符，GIN 索引无法直接命中</strong>，除非你建表达式索引 <code>CREATE INDEX ON orders ((payload->>'region'))</code>。</p>
+<p>更隐蔽的坑：<code>jsonb_path_ops</code> 下 <code>@></code> 的查询参数必须是<strong>常量或参数化值</strong>，如果写成 <code>payload @> jsonb_build_object('region', some_var)</code>，规划器可能无法在计划阶段确定 entry，导致索引失效。</p>
+<h3 id="2-窗口函数的执行器路径"><a href="#2-窗口函数的执行器路径" class="headerlink" title="2. 窗口函数的执行器路径"></a>2. 窗口函数的执行器路径</h3>
+<p>窗口函数在 <code>nodeWindowAgg.c</code> 中实现。核心结构是 <code>WindowAggState</code>，它维护一个“帧缓存”（frame buffer）。执行流程大致是：</p>
+<div class="mermaid">
+graph TD
+    A[下层节点输出已排序元组] --> B[WindowAgg 读取分区首行]
+    B --> C[按 frame 定义缓存帧内元组]
+    C --> D[对每行计算窗口函数]
+    D --> E{分区是否结束}
+    E -->|否| C
+    E -->|是| F[释放帧缓存, 进入下一分区]
+    F --> B
+</div>
+<p>关键点：<strong><code>WindowAgg</code> 要求输入按 <code>PARTITION BY</code> 和 <code>ORDER BY</code> 排序</strong>。如果下层是 <code>Sort</code> 节点，成本是 O(n log n)；如果是索引扫描（索引顺序恰好匹配），成本接近 O(n)。这就是为什么“给窗口函数配一个合适的复合索引”能带来数量级提升。</p>
+<p>另一个深坑：<strong><code>RANGE</code> 帧比 <code>ROWS</code> 帧慢得多</strong>，因为 <code>RANGE</code> 帧需要比较值边界，且对 <code>ORDER BY</code> 列的类型有要求（必须可比较）。默认帧是 <code>RANGE UNBOUNDED PRECEDING AND CURRENT ROW</code>，很多人不知道这一点，写出了 <code>SUM(x) OVER (ORDER BY ts)</code> 这种“默认 RANGE 帧”的慢查询。</p>
+<h3 id="3-物化视图的刷新机制"><a href="#3-物化视图的刷新机制" class="headerlink" title="3. 物化视图的刷新机制"></a>3. 物化视图的刷新机制</h3>
+<p><code>REFRESH MATERIALIZED VIEW</code> 的源码在 <code>matview.c</code>。它的实现非常朴素：</p>
+<ul>
+<li><strong>非 CONCURRENTLY</strong>：整个视图 <code>TRUNCATE</code> 后重新执行查询，<strong>期间持有 <code>ACCESS EXCLUSIVE</code> 锁，视图不可读</strong>。</li>
+</ul>
+<ul>
+<li><strong>CONCURRENTLY</strong>：建一个临时表存新结果，然后 <code>DELETE</code> + <code>INSERT</code> 做 diff，<strong>需要视图上有唯一索引</strong>，且刷新期间视图可读，但代价是双倍存储和更长的刷新时间。</li>
+</ul>
+<p>源码里 <code>refresh_matview_datafill</code> 会调用 <code>CreateQueryDesc</code> 重新规划并执行原查询。这意味着：<strong>物化视图的刷新成本 = 原查询的完整执行成本</strong>。如果原查询本身要 30 秒，刷新就要 30 秒（CONCURRENTLY 更久）。所以物化视图只适合“查询重、刷新频率低、数据可容忍延迟”的场景。</p>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<h3 id="示例-1-JSONB-的正确建索引姿势-含表达式索引"><a href="#示例-1-JSONB-的正确建索引姿势-含表达式索引" class="headerlink" title="示例 1：JSONB 的正确建索引姿势（含表达式索引）"></a>示例 1：JSONB 的正确建索引姿势（含表达式索引）</h3>
+<figure class="highlight sql"><pre><code class="language-sql">-- 建表：订单表，payload 存扩展属性
+CREATE TABLE orders (
+    id          bigserial PRIMARY KEY,
+    user_id     bigint NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    amount      numeric(12,2) NOT NULL,
+    payload     jsonb NOT NULL DEFAULT &#x27;{}&#x27;::jsonb
+);
+
+-- 场景 A：按“包含”查询（推荐 jsonb_path_ops，体积小）
+-- 查询：payload 里包含 {&quot;region&quot;:&quot;east&quot;,&quot;channel&quot;:&quot;app&quot;}
+CREATE INDEX idx_orders_payload_path
+    ON orders USING gin (payload jsonb_path_ops);
+-- 命中：WHERE payload @&gt; &#x27;{&quot;region&quot;:&quot;east&quot;}&#x27;
+
+-- 场景 B：按“提取后等值/比较”查询（必须表达式索引）
+-- 查询：payload-&gt;&gt;&#x27;region&#x27; = &#x27;east&#x27; AND (payload-&gt;&gt;&#x27;amount&#x27;)::numeric &gt; 500
+CREATE INDEX idx_orders_region
+    ON orders ((payload-&gt;&gt;&#x27;region&#x27;));
+-- 注意：表达式索引的表达式必须与查询表达式字面一致，否则不命中
+
+-- 场景 C：高频“提取后范围查询”，用 btree 表达式索引
+CREATE INDEX idx_orders_payload_amount
+    ON orders (((payload-&gt;&gt;&#x27;amount&#x27;)::numeric))
+    WHERE payload ? &#x27;amount&#x27;;   -- 部分索引，减小体积
+
+-- 验证是否命中：EXPLAIN 看 Bitmap Index Scan / Index Scan
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id FROM orders
+WHERE payload @&gt; &#x27;{&quot;region&quot;:&quot;east&quot;}&#x27;
+  AND (payload-&gt;&gt;&#x27;amount&#x27;)::numeric &gt; 500;</code></pre></figure>
+<p><strong>注释要点</strong>：<code>jsonb_path_ops</code> 索引体积约为 <code>jsonb_ops</code> 的 1/3，但只支持 <code>@></code>；表达式索引是“提取后比较”的唯一出路；部分索引 <code>WHERE payload ? 'amount'</code> 能显著减小索引体积。</p>
+<h3 id="示例-2-窗口函数-复合索引-把-47-秒干到-200ms"><a href="#示例-2-窗口函数-复合索引-把-47-秒干到-200ms" class="headerlink" title="示例 2：窗口函数 + 复合索引，把 47 秒干到 200ms"></a>示例 2：窗口函数 + 复合索引，把 47 秒干到 200ms</h3>
+<figure class="highlight sql"><pre><code class="language-sql">-- 需求：每个用户最近 3 笔订单的金额、以及该笔订单在其历史中的排名
+-- 关键：给 (user_id, created_at DESC) 建复合索引，让 WindowAgg 免排序
+
+CREATE INDEX idx_orders_user_time
+    ON orders (user_id, created_at DESC);
+
+-- 用 ROWS 帧显式声明，避免默认 RANGE 帧的额外比较开销
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT
+    id,
+    user_id,
+    created_at,
+    amount,
+    -- 排名：同一用户内按时间倒序
+    ROW_NUMBER() OVER (
+        PARTITION BY user_id
+        ORDER BY created_at DESC
+    ) AS rn,
+    -- 累计金额：用 ROWS 帧，明确“前 N 行”语义，比 RANGE 快
+    SUM(amount) OVER (
+        PARTITION BY user_id
+        ORDER BY created_at DESC
+        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+    ) AS running_total
+FROM orders
+WHERE user_id IN (SELECT id FROM users WHERE region = &#x27;east&#x27;)
+  AND created_at &gt;= now() - interval &#x27;90 days&#x27;;
+
+-- 只取每用户最近 3 笔：用子查询包一层
+SELECT * FROM (
+    SELECT
+        id, user_id, created_at, amount,
+        ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at DESC) AS rn
+    FROM orders
+    WHERE created_at &gt;= now() - interval &#x27;90 days&#x27;
+) t
+WHERE rn &lt;= 3;</code></pre></figure>
+<p><strong>注释要点</strong>：<code>(user_id, created_at DESC)</code> 索引让 <code>WindowAgg</code> 直接吃索引顺序，省掉 <code>Sort</code>；<code>ROWS</code> 帧比默认 <code>RANGE</code> 帧快，因为不需要值边界比较；<code>ROW_NUMBER() ... WHERE rn <= 3</code> 是“Top-N per group”的标准写法，比 <code>DISTINCT ON</code> 更通用。</p>
+<h3 id="示例-3-物化视图-唯一索引-并发刷新"><a href="#示例-3-物化视图-唯一索引-并发刷新" class="headerlink" title="示例 3：物化视图 + 唯一索引 + 并发刷新"></a>示例 3：物化视图 + 唯一索引 + 并发刷新</h3>
+<figure class="highlight sql"><pre><code class="language-sql">-- 需求：运营看板需要“每日各区域 GMV 与订单数”，查询重、容忍 5 分钟延迟
+CREATE MATERIALIZED VIEW mv_daily_region_gmv AS
+SELECT
+    date_trunc(&#x27;day&#x27;, created_at) AS day,
+    payload-&gt;&gt;&#x27;region&#x27;            AS region,
+    count(*)                      AS order_cnt,
+    sum(amount)                   AS gmv
+FROM orders
+WHERE created_at &gt;= now() - interval &#x27;180 days&#x27;
+GROUP BY 1, 2;
+
+-- CONCURRENTLY 刷新必须有唯一索引，否则报错
+CREATE UNIQUE INDEX idx_mv_daily_region_gmv
+    ON mv_daily_region_gmv (day, region);
+
+-- 查询物化视图（走索引，毫秒级）
+SELECT * FROM mv_daily_region_gmv
+WHERE day &gt;= current_date - 7
+ORDER BY day, region;
+
+-- 定时刷新（pg_cron 或外部调度）
+-- REFRESH MATERIALIZED VIEW CONCURRENTLY mv_daily_region_gmv;</code></pre></figure>
+<p><strong>注释要点</strong>：<code>CONCURRENTLY</code> 需要唯一索引；刷新期间视图可读但会有短暂“新旧数据并存”的窗口；<code>WHERE created_at >= now() - interval '180 days'</code> 让物化视图只存热数据，控制体积。</p>
+<hr>
+<h2 id="方案对比-PostgreSQL-三件套-vs-其他技术栈"><a href="#方案对比-PostgreSQL-三件套-vs-其他技术栈" class="headerlink" title="方案对比：PostgreSQL 三件套 vs 其他技术栈"></a>方案对比：PostgreSQL 三件套 vs 其他技术栈</h2>
+<table>
+<thead>
+<tr>
+<th>能力</th>
+<th>PostgreSQL 方案</th>
+<th>MySQL 8.0</th>
+<th>MongoDB</th>
+<th>Elasticsearch</th>
+<th>Redis</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>半结构化存储</td>
+<td>JSONB（二进制、可索引）</td>
+<td>JSON（文本存储，8.0 支持函数索引）</td>
+<td>原生文档</td>
+<td><code>object</code>/<code>nested</code></td>
+<td>无（需序列化）</td>
+</tr><tr>
+<td>复杂统计</td>
+<td>窗口函数（完整 SQL 标准）</td>
+<td>窗口函数（8.0+）</td>
+<td>聚合管道</td>
+<td>聚合 + 脚本</td>
+<td>无</td>
+</tr><tr>
+<td>预计算快照</td>
+<td>物化视图（原生）</td>
+<td>无原生，需触发器/定时表</td>
+<td>物化视图（4.2+）</td>
+<td>无（用 rollup 索引）</td>
+<td>无</td>
+</tr><tr>
+<td>事务一致性</td>
+<td>强 ACID</td>
+<td>强 ACID</td>
+<td>多文档事务（4.0+）</td>
+<td>最终一致</td>
+<td>单命令原子</td>
+</tr><tr>
+<td>适用场景</td>
+<td>混合负载、复杂查询</td>
+<td>OLTP 为主</td>
+<td>文档灵活、读多</td>
+<td>全文检索、日志分析</td>
+<td>缓存、计数</td>
+</tr></tbody></table>
+<p><strong>核心洞察</strong>：PostgreSQL 的优势在于<strong>“一个引擎同时覆盖事务、分析、半结构化”</strong>，代价是每一项都不是“极致专精”。如果 JSONB 查询占比超过 50% 且模式高度动态，MongoDB 可能更合适；如果窗口函数统计是核心业务，专用 OLAP（ClickHouse）性能会高一个数量级；如果物化视图刷新频率极高，应该考虑流式物化（如 Debezium + 增量表），而不是原生 MV。</p>
+<p><strong>架构选型图</strong>：</p>
+<div class="mermaid">
+graph TD
+    A[业务查询需求] --> B{是否强事务?}
+    B -->|是| C{查询复杂度}
+    B -->|否| D{是否全文检索?}
+    C -->|简单 CRUD| E[PostgreSQL/MySQL OLTP]
+    C -->|复杂窗口/聚合| F{数据量}
+    F -->|< 1 亿| G[PostgreSQL + 窗口函数 + MV]
+    F -->|> 1 亿| H[ClickHouse/Doris 专用 OLAP]
+    D -->|是| I[Elasticsearch]
+    D -->|否| J{是否高并发读}
+    J -->|是| K[Redis 缓存 + PG 源]
+    J -->|否| E
+</div>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<h3 id="JSONB-的-三不要"><a href="#JSONB-的-三不要" class="headerlink" title="JSONB 的“三不要”"></a>JSONB 的“三不要”</h3>
+<ol>
+<li><strong>不要用 <code>->></code> 查询却只建了 GIN 索引</strong>。要么改用 <code>@></code>，要么建表达式索引。这是最高频的坑。</li>
+<li><strong>不要把“关系型字段”塞进 JSONB</strong>。<code>user_id</code>、<code>created_at</code>、<code>amount</code> 这种要 JOIN、要范围查询的字段，老老实实建列。JSONB 只放“稀疏、多变、不参与复杂查询”的扩展属性。</li>
+<li><strong>不要在大 JSONB 上做 <code>jsonb_set</code> 频繁更新</strong>。JSONB 更新是“整字段重写”（PG 无 in-place 更新），大文档频繁更新会导致大量 dead tuple 和膨胀。考虑拆表或用 <code>hstore</code> 的轻量场景。</li>
+</ol>
+<h3 id="窗口函数的-三要"><a href="#窗口函数的-三要" class="headerlink" title="窗口函数的“三要”"></a>窗口函数的“三要”</h3>
+<ol>
+<li><strong>要配索引</strong>：<code>PARTITION BY</code> + <code>ORDER BY</code> 的列组合建复合索引，让 <code>WindowAgg</code> 免排序。</li>
+<li><strong>要显式声明帧</strong>：默认 <code>RANGE</code> 帧在时间序列上语义是“同一时间点的所有行”，容易出错且慢，明确写 <code>ROWS BETWEEN ...</code>。</li>
+<li><strong>要警惕 <code>DISTINCT</code> + 窗口函数的组合</strong>：<code>SELECT DISTINCT ... OVER (...)</code> 会先算窗口再去重，可能产生意外结果，先用子查询去重再算窗口。</li>
+</ol>
+<h3 id="物化视图的-三问"><a href="#物化视图的-三问" class="headerlink" title="物化视图的“三问”"></a>物化视图的“三问”</h3>
+<ol>
+<li><strong>问刷新频率</strong>：如果数据源每分钟变一次，MV 刷新跟不上，别用。</li>
+<li><strong>问容忍延迟</strong>：MV 是快照，业务能接受“5 分钟前的数据”才用。</li>
+<li><strong>问刷新成本</strong>：<code>REFRESH</code> 是完整重算，如果原查询 30 秒，刷新就 30 秒（CONCURRENTLY 更久）。大表考虑“分区 MV + 只刷新最新分区”，或用 <code>pg_ivm</code> 扩展做增量维护。</li>
+</ol>
+<h3 id="一个组合技-JSONB-表达式索引-物化视图"><a href="#一个组合技-JSONB-表达式索引-物化视图" class="headerlink" title="一个组合技：JSONB + 表达式索引 + 物化视图"></a>一个组合技：JSONB + 表达式索引 + 物化视图</h3>
+<p>真实场景里，这三者常常组合使用。比如订单看板：原始表用 JSONB 存扩展属性，建表达式索引支撑实时查询；把“重聚合”固化成物化视图，定时刷新；物化视图上再用窗口函数算环比、同比。<strong>关键是把“实时查询”和“重计算”分层</strong>，而不是让一条 SQL 同时承担两者。</p>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头那个 47 秒的查询。最终的修复方案不是“换数据库”，而是三件事：把 <code>payload->>'region'</code> 改成 <code>@></code> 并建 <code>jsonb_path_ops</code> 索引；把 <code>user_id</code>、<code>created_at</code>、<code>amount</code> 从 JSONB 提成独立列并建复合索引；把“近 30 天聚合”固化成物化视图。<strong>47 秒变成 180 毫秒，没有引入任何新技术，只是用对了 PostgreSQL 的边界</strong>。</p>
+<p>三个核心认知，值得记住：</p>
+<ul>
+<li><strong>JSONB 是“可索引的二进制 JSON”，不是“文档数据库”</strong>。索引操作符和查询操作符必须匹配，否则索引形同虚设。</li>
+</ul>
+<ul>
+<li><strong>窗口函数的性能命门在排序</strong>。给它喂一个排好序的输入（索引），它几乎免费；喂一个乱序输入，<code>Sort</code> 就是瓶颈。</li>
+</ul>
+<ul>
+<li><strong>物化视图是“快照”不是“缓存”</strong>。它没有自动失效，刷新成本等于原查询成本，只适合“重查询 + 低频率 + 可容忍延迟”。</li>
+</ul>
+<p>延伸思考：如果你的业务已经出现“JSONB 查询慢 + 窗口函数统计重 + 物化视图刷新跟不上”的三重症状，说明单机 PostgreSQL 的混合负载能力已经到顶了。这时候该考虑的不是“调优”，而是<strong>读写分离 + 专用 OLAP 的架构拆分</strong>——把事务留在 PG，把分析迁到 ClickHouse/Doris，把检索交给 ES。工具没有银弹，边界感才是架构师的核心竞争力。</p>
+<hr>
+<p>*本文示例基于 PostgreSQL 16 验证，JSONB 索引行为在 9.4+ 一致，窗口函数帧语义在 11+ 稳定。*</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
