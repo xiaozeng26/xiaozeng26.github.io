@@ -1,5 +1,26 @@
 [
  {
+  "title": "别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队",
+  "url": "/2026/12/01/%E5%88%AB%E5%86%8D%E8%AE%A9%E4%B8%80%E4%B8%AA%20Agent%20%E7%A1%AC%E6%89%9B%E4%BA%86%EF%BC%9A%E6%8B%86%E8%A7%A3%20CrewAI%20%E7%9A%84%E8%A7%92%E8%89%B2%E7%BC%96%E6%8E%92%E5%86%85%E6%A0%B8%EF%BC%8C%E6%90%AD%E4%B8%80%E6%94%AF%E8%83%BD%E7%9C%9F%E6%AD%A3%E5%8D%8F%E4%BD%9C%E7%9A%84%20AI%20%E5%9B%A2%E9%98%9F/",
+  "date": "2026-12-01",
+  "year": 2026,
+  "month": 12,
+  "day": 1,
+  "category": "ai-agent",
+  "tags": [
+   "ai",
+   "agent",
+   "llm",
+   "langchain",
+   "langgraph",
+   "multi-agent",
+   "mcp",
+   "autogen"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8006",
+  "excerpt": "引言：一个 Agent 单打独斗，是怎么把自己逼疯的 去年我帮一家做跨境电商的朋友排查过一个很典型的线上问题。他们用 LangChain 写了一个\\"
+ },
+ {
   "title": "别再拿 JSONB 当万能钥匙：从 PostgreSQL 内核视角重审 JSONB、窗口函数与物化视图的取舍",
   "url": "/2026/11/30/%E5%88%AB%E5%86%8D%E6%8B%BF%20JSONB%20%E5%BD%93%E4%B8%87%E8%83%BD%E9%92%A5%E5%8C%99%EF%BC%9A%E4%BB%8E%20PostgreSQL%20%E5%86%85%E6%A0%B8%E8%A7%86%E8%A7%92%E9%87%8D%E5%AE%A1%20JSONB%E3%80%81%E7%AA%97%E5%8F%A3%E5%87%BD%E6%95%B0%E4%B8%8E%E7%89%A9%E5%8C%96%E8%A7%86%E5%9B%BE%E7%9A%84%E5%8F%96%E8%88%8D/",
   "date": "2026-11-30",

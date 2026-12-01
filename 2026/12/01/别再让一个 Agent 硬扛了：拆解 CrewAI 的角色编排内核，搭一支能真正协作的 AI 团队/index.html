@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队 | 小曾博客</title>
+  <meta name="description" content="别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队 引言：一个 Agent 单打独斗，是怎么把自己逼疯的 去年我帮一家做跨境电商的朋友排查过一个很典型的线上问题。他们用 LangChain 写了一个\"商品文案生成 Agent\"，单条 prompt 大概 2000 token，任务是把一份商品参数表，转成一篇符合平台调性的营销文案。功能上线时效果不错，">
+  <meta name="keywords" content="ai,agent,llm,langchain,langgraph,multi-agent,mcp,autogen">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队">
+  <meta name="twitter:description" content="别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队 引言：一个 Agent 单打独斗，是怎么把自己逼疯的 去年我帮一家做跨境电商的朋友排查过一个很典型的线上问题。他们用 LangChain 写了一个\"商品文案生成 Agent\"，单条 prompt 大概 2000 token，任务是把一份商品参数表，转成一篇符合平台调性的营销文案。功能上线时效果不错，">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8006">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队 引言：一个 Agent 单打独斗，是怎么把自己逼疯的 去年我帮一家做跨境电商的朋友排查过一个很典型的线上问题。他们用 LangChain 写了一个\"商品文案生成 Agent\"，单条 prompt 大概 2000 token，任务是把一份商品参数表，转成一篇符合平台调性的营销文案。功能上线时效果不错，">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8006">
+  <meta property="article:published_time" content="2026-12-01T08:39:00.000Z">
+  <meta property="article:modified_time" content="2026-12-01T08:39:00.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别再让一个-Agent-硬扛了-拆解-CrewAI-的角色编排内核-搭一支能真正协作的-AI-团队"><span class="toc-text">别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言-一个-Agent-单打独斗-是怎么把自己逼疯的"><span class="toc-text">引言：一个 Agent 单打独斗，是怎么把自己逼疯的</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-把-Multi-Agent-想成一家餐厅的后厨"><span class="toc-text">核心概念：把 Multi-Agent 想成一家餐厅的后厨</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析-一次-Crew-kickoff-到底发生了什么"><span class="toc-text">源码/原理深度分析：一次 Crew.kickoff() 到底发生了什么</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-Agent-的-system-prompt-是怎么被-拼-出来的"><span class="toc-text">1. Agent 的 system prompt 是怎么被"拼"出来的</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-Sequential-流程-Task-输出如何-喂-给下一个-Task"><span class="toc-text">2. Sequential 流程：Task 输出如何"喂"给下一个 Task</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-Hierarchical-流程-一个-Manager-LLM-在背后做调度"><span class="toc-text">3. Hierarchical 流程：一个 Manager LLM 在背后做调度</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#4-Tool-调用循环-Agent-内部其实是个-mini-ReAct"><span class="toc-text">4. Tool 调用循环：Agent 内部其实是个 mini ReAct</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码-三个可直接运行的例子"><span class="toc-text">实战代码：三个可直接运行的例子</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例一-最小可用的串行团队-研究员-写手-审查员"><span class="toc-text">示例一：最小可用的串行团队（研究员 → 写手 → 审查员）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例二-带工具的层级团队-Manager-动态分派"><span class="toc-text">示例二：带工具的层级团队（Manager 动态分派）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例三-带记忆与自定义工具的完整团队"><span class="toc-text">示例三：带记忆与自定义工具的完整团队</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-CrewAI-vs-LangGraph-vs-AutoGen-到底该选谁"><span class="toc-text">方案对比：CrewAI vs LangGraph vs AutoGen，到底该选谁</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结-Multi-Agent-的本质是-分而治之-精确通信"><span class="toc-text">总结：Multi-Agent 的本质是"分而治之 + 精确通信"</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8006)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-01"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-01</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-01"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-01</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">ai-agent</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别再让一个-Agent-硬扛了-拆解-CrewAI-的角色编排内核-搭一支能真正协作的-AI-团队"><a href="#别再让一个-Agent-硬扛了-拆解-CrewAI-的角色编排内核-搭一支能真正协作的-AI-团队" class="headerlink" title="别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队"></a>别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队</h1>
+<h2 id="引言-一个-Agent-单打独斗-是怎么把自己逼疯的"><a href="#引言-一个-Agent-单打独斗-是怎么把自己逼疯的" class="headerlink" title="引言：一个 Agent 单打独斗，是怎么把自己逼疯的"></a>引言：一个 Agent 单打独斗，是怎么把自己逼疯的</h2>
+<p>去年我帮一家做跨境电商的朋友排查过一个很典型的线上问题。他们用 LangChain 写了一个"商品文案生成 Agent"，单条 prompt 大概 2000 token，任务是把一份商品参数表，转成一篇符合平台调性的营销文案。功能上线时效果不错，直到他们想让它"顺手"再做三件事：根据历史销量推荐主推卖点、按照不同国家站点调整语气、最后做一遍合规审查（避免夸大宣传）。</p>
+<p>于是 prompt 被改成了 8000 token，塞进了四个子任务。结果非常戏剧化：</p>
+<ol>
+<li><strong>指令漂移</strong>：模型经常只完成了合规审查，把前半段的文案生成忘了，或者反过来。</li>
+<li><strong>上下文污染</strong>：合规审查的规则（一堆"不得使用绝对化用语"）污染了文案生成的语气，输出变得畏畏缩缩。</li>
+<li><strong>无法调试</strong>：一旦效果不对，你根本不知道是哪一段指令出了问题，只能整段重写 prompt。</li>
+<li><strong>无法复用</strong>：合规审查的逻辑明明对所有商品通用，却被焊死在这一个 prompt 里。</li>
+</ol>
+<p>这不是 prompt 工程能力的问题，而是<strong>架构问题</strong>。你让一个员工同时扮演文案、选品、翻译、法务四个角色，坐在一张桌子上处理一份文件，他不精神分裂才怪。</p>
+<p>真实的公司不是这么运作的。真实公司里，市场部写文案、数据组给建议、本地化团队调语气、法务做审查，每个人有自己的岗位说明书（role）、自己的知识库、自己的交付物标准，然后通过一个流程串起来。<strong>CrewAI 干的就是这件事：把"一个全能 Agent"拆成"一支有岗位分工的团队"</strong>。</p>
+<p>这篇文章不写"Hello World 版 CrewAI"。我会先拆解 CrewAI 的编排内核（Task 是怎么被真正执行的、Agent 之间的上下文是怎么传递的），然后给你三个能直接跑的实战例子，最后横向对比 LangGraph、AutoGen 这些方案，告诉你什么时候该用谁。</p>
+<hr>
+<h2 id="核心概念-把-Multi-Agent-想成一家餐厅的后厨"><a href="#核心概念-把-Multi-Agent-想成一家餐厅的后厨" class="headerlink" title="核心概念：把 Multi-Agent 想成一家餐厅的后厨"></a>核心概念：把 Multi-Agent 想成一家餐厅的后厨</h2>
+<p>先上一张图，这是 CrewAI 的核心对象模型，后面所有源码分析都围绕它展开。</p>
+<div class="mermaid">
+graph TD
+    subgraph Crew[ Crew：整个后厨团队 ]
+        A1[Agent 1<br/>主厨/写手<br/>role + goal + backstory]
+        A2[Agent 2<br/>配菜/研究员<br/>role + goal + backstory]
+        A3[Agent 3<br/>质检/审查员<br/>role + goal + backstory]
+        T1[Task 1<br/>description + expected_output]
+        T2[Task 2<br/>description + expected_output + context]
+        T3[Task 3<br/>description + expected_output + context]
+        P[Process<br/>sequential / hierarchical]
+    end
+    T1 -->|输出| T2
+    T2 -->|输出| T3
+    A1 -.执行.-> T1
+    A2 -.执行.-> T2
+    A3 -.执行.-> T3
+    P -.调度.-> T1
+    P -.调度.-> T2
+    P -.调度.-> T3
+</div>
+<p>用餐厅类比：</p>
+<ul>
+<li><strong>Agent = 厨师</strong>。他的 <code>role</code> 是岗位名称（"川菜主厨"），<code>goal</code> 是岗位目标（"做出让客人满意的川菜"），<code>backstory</code> 是履历背景（"在成都干了 15 年，擅长麻辣口"）。这三样东西不是装饰，它们最终会被拼进 system prompt，<strong>决定了这个模型的"人格"和"判断倾向"</strong>。</li>
+</ul>
+<ul>
+<li><strong>Task = 一道菜的制作单</strong>。<code>description</code> 是做什么，<code>expected_output</code> 是交付标准（"摆盘要能拍照发朋友圈"）。</li>
+</ul>
+<ul>
+<li><strong>Process = 出菜流程</strong>。<code>sequential</code> 是流水线（配菜完了主厨上，主厨完了质检查），<code>hierarchical</code> 是有一个"厨师长"（manager LLM）负责分派任务和验收。</li>
+</ul>
+<ul>
+<li><strong>Context = 传菜窗口</strong>。Task B 声明了 <code>context=[Task A]</code>，就意味着 A 的产出会被自动塞进 B 的输入里——这就是 Agent 之间协作的物理通道。</li>
+</ul>
+<p>关键洞察在于：<strong>CrewAI 里的"协作"本质上是"上下文传递 + 流程编排"，而不是 Agent 之间自由对话</strong>。这一点和 AutoGen 有本质区别，后面会详细对比。</p>
+<hr>
+<h2 id="源码-原理深度分析-一次-Crew-kickoff-到底发生了什么"><a href="#源码-原理深度分析-一次-Crew-kickoff-到底发生了什么" class="headerlink" title="源码/原理深度分析：一次 Crew.kickoff() 到底发生了什么"></a>源码/原理深度分析：一次 Crew.kickoff() 到底发生了什么</h2>
+<p>很多人用 CrewAI 用得很顺，但一旦出问题就抓瞎，因为不理解执行链路。我们钻进 <code>crewai</code> 的核心执行逻辑里看一遍（以 0.8x 版本主线结构为准，核心机制长期稳定）。</p>
+<h3 id="1-Agent-的-system-prompt-是怎么被-拼-出来的"><a href="#1-Agent-的-system-prompt-是怎么被-拼-出来的" class="headerlink" title="1. Agent 的 system prompt 是怎么被"拼"出来的"></a>1. Agent 的 system prompt 是怎么被"拼"出来的</h3>
+<p>CrewAI 里每个 Agent 最终调用的 LLM，其 system prompt 不是用户直接写的，而是由 <code>role</code>、<code>goal</code>、<code>backstory</code> 三段拼接而成。核心逻辑在 <code>Agent._create_agent_executor</code> 相关路径里，最终生成的模板大致等价于：</p>
+<figure class="highlight python"><pre><code class="language-python"># 简化后的等价逻辑（非源码原文，但语义一致）
+system_prompt = f&quot;&quot;&quot;
+You are {role}.
+{backstory}
+
+Your personal goal is: {goal}
+
+You have access to the following tools:
+{tools_description}
+
+You must respond with a Final Answer. Use the following format:
+Thought: ...
+Action: ...
+Observation: ...
+Final Answer: ...
+&quot;&quot;&quot;</code></pre></figure>
+<p><strong>这就是为什么 <code>backstory</code> 如此重要</strong>。它不是"人设包装"，它是真正的行为约束。一个 <code>backstory</code> 写着"你极度严格，宁可错杀不可放过"的审查员，和一个"你倾向于帮用户通过审核"的审查员，在同一个任务上的输出会完全相反。我见过太多人把 <code>backstory</code> 当成可选项随便写，结果 Agent 行为不稳定，根因就在这里。</p>
+<h3 id="2-Sequential-流程-Task-输出如何-喂-给下一个-Task"><a href="#2-Sequential-流程-Task-输出如何-喂-给下一个-Task" class="headerlink" title="2. Sequential 流程：Task 输出如何"喂"给下一个 Task"></a>2. Sequential 流程：Task 输出如何"喂"给下一个 Task</h3>
+<p>这是整个框架最核心、也最容易被误解的地方。看下面这段等价实现：</p>
+<figure class="highlight python"><pre><code class="language-python"># Crew._run_sequential_process 的核心语义（等价重写）
+def run_sequential(self, tasks):
+    task_outputs = {}          # 每个 task 的产出按 task.id 存起来
+    last_output = None
+
+    for task in tasks:
+        # ① 收集 context：把声明依赖的前序 task 输出拼进当前 task 的输入
+        context_text = &quot;&quot;
+        for ctx_task in task.context:
+            ctx_output = task_outputs[ctx_task.id]
+            context_text += f&quot;\n\n[来自任务 {ctx_task.description[:50]} 的产出]\n{ctx_output.raw}&quot;
+
+        # ② 组装最终 prompt：task.description + 期望输出格式 + 上下文
+        full_task_prompt = (
+            task.description
+            + &quot;\n\n你的最终输出必须满足：\n&quot; + task.expected_output
+            + context_text
+        )
+
+        # ③ 交给 agent 执行（agent 内部是一轮 or 多轮 tool-calling 循环）
+        output = task.agent.execute_task(full_task_prompt)
+
+        # ④ 落盘，供后续 task 引用
+        task_outputs[task.id] = output
+        last_output = output
+
+    return last_output</code></pre></figure>
+<p><strong>三个关键细节，很多坑都出在这里：</strong></p>
+<p><strong>细节一：<code>context</code> 是显式声明的，不是自动全量传递。</strong> 如果你不写 <code>context=[task_a]</code>，即使 task_a 在 task_b 之前执行，它的输出也<strong>不会</strong>进入 task_b。这其实是好事——它让你精确控制上下文窗口的膨胀。但也意味着，如果你忘了声明，下游 Agent 就是"失忆"的，会重复劳动或者凭空编造。</p>
+<p><strong>细节二：<code>expected_output</code> 会被硬塞进 prompt。</strong> 它不是文档，是<strong>运行时指令</strong>。所以你写 <code>expected_output="一份 JSON"</code> 的时候，最好把 schema 也写清楚，因为模型是照着这段文字来约束输出格式的。</p>
+<p><strong>细节三：整个 sequential 流程是"无状态串行"的。</strong> 每个 Task 用哪个 Agent，完全由 <code>task.agent</code> 决定，跟顺序无关；而 Agent 之间<strong>不会共享记忆</strong>（除非你配了共享 memory）。也就是说，写手 Agent 看不到审查员 Agent 之前批评过什么，除非你通过 context 显式喂给它。这和 AutoGen 的群聊模式是根本性差异。</p>
+<h3 id="3-Hierarchical-流程-一个-Manager-LLM-在背后做调度"><a href="#3-Hierarchical-流程-一个-Manager-LLM-在背后做调度" class="headerlink" title="3. Hierarchical 流程：一个 Manager LLM 在背后做调度"></a>3. Hierarchical 流程：一个 Manager LLM 在背后做调度</h3>
+<p>当你设置 <code>Process.hierarchical</code> 时，CrewAI 会偷偷创建一个"经理 Agent"（如果你没指定 <code>manager_llm</code>/<code>manager_agent</code>，它会用一个默认模板），然后由这个经理来决定：当前这个任务该派给谁、结果是否合格、要不要打回重做。</p>
+<p>等价逻辑：</p>
+<figure class="highlight python"><pre><code class="language-python"># Crew._run_hierarchical_process 的语义
+def run_hierarchical(self, tasks):
+    manager = self.manager_agent  # 一个拥有 delegate_work / ask_question 工具的 Agent
+    for task in tasks:
+        # 经理通过工具调用，把任务&quot;委派&quot;给某个 worker agent
+        result = manager.execute_task(
+            f&quot;请把以下任务分派给最合适的成员并验收结果：\n{task.description}&quot;
+        )
+        # 经理如果觉得结果不合格，可以要求重做（多轮）</code></pre></figure>
+<p><strong>代价与收益</strong>：hierarchical 灵活，但每次调度都是一次额外的 LLM 调用，成本和延迟都上去；而且经理的判断本身也可能出错，形成"经理瞎指挥"的问题。我的经验是：<strong>任务边界清晰、流程固定时用 sequential；任务需要动态决策、或者 worker 数量多到需要"分诊"时才用 hierarchical</strong>。</p>
+<h3 id="4-Tool-调用循环-Agent-内部其实是个-mini-ReAct"><a href="#4-Tool-调用循环-Agent-内部其实是个-mini-ReAct" class="headerlink" title="4. Tool 调用循环：Agent 内部其实是个 mini ReAct"></a>4. Tool 调用循环：Agent 内部其实是个 mini ReAct</h3>
+<p>单个 Agent 执行一个 Task 时，并不是一次 LLM 调用就完事。如果它配了 tool，内部会走一个 ReAct 风格的循环：Thought → Action（调工具）→ Observation → 再 Thought……直到模型输出 <code>Final Answer</code>。</p>
+<figure class="highlight python"><pre><code class="language-python"># Agent 内部执行循环的等价语义
+def execute_task(self, task_prompt, max_iter=15):
+    messages = [system_prompt, task_prompt]
+    for _ in range(max_iter):
+        resp = llm.invoke(messages)
+        if &quot;Final Answer:&quot; in resp:          # 模型认为可以收工
+            return parse_final_answer(resp)
+        action, action_input = parse_action(resp)
+        observation = self.tools[action].run(action_input)  # 真正执行工具
+        messages.append(resp)
+        messages.append(f&quot;Observation: {observation}&quot;)
+    raise MaxIterationError(&quot;超过最大迭代次数仍未收敛&quot;)</code></pre></figure>
+<p><strong>坑点</strong>：<code>max_iter</code> 默认值有限，当工具返回内容很长、或者任务需要多步推理时，很容易触发 <code>MaxIterationError</code>。这通常不是模型笨，而是你的 <code>expected_output</code> 写得太模糊，模型不知道该在什么时候停。</p>
+<hr>
+<h2 id="实战代码-三个可直接运行的例子"><a href="#实战代码-三个可直接运行的例子" class="headerlink" title="实战代码：三个可直接运行的例子"></a>实战代码：三个可直接运行的例子</h2>
+<p>下面三个例子逐级递进：单 Crew 串行 → 带工具的层级协作 → 带记忆和自定义工具的完整团队。全部基于 <code>crewai>=0.80</code>，需要设置 <code>OPENAI_API_KEY</code>（或替换为任意兼容 OpenAI 接口的本地模型）。</p>
+<h3 id="示例一-最小可用的串行团队-研究员-写手-审查员"><a href="#示例一-最小可用的串行团队-研究员-写手-审查员" class="headerlink" title="示例一：最小可用的串行团队（研究员 → 写手 → 审查员）"></a>示例一：最小可用的串行团队（研究员 → 写手 → 审查员）</h3>
+<figure class="highlight python"><pre><code class="language-python"># pip install crewai crewai-tools
+from crewai import Agent, Task, Crew, Process
+
+# ---------- 1. 定义三个&quot;岗位&quot; ----------
+researcher = Agent(
+    role=&quot;资深行业研究员&quot;,
+    goal=&quot;围绕给定主题，产出有数据支撑、有来源的事实清单&quot;,
+    backstory=(
+        &quot;你在咨询行业做了十年研究，习惯先列出关键事实和数据来源，&quot;
+        &quot;再给出结论。你绝不编造数字，不确定的地方会明确标注&#x27;待核实&#x27;。&quot;
+    ),
+    verbose=True,
+    allow_delegation=False,   # 研究员不需要把活转包给别人
+)
+
+writer = Agent(
+    role=&quot;技术专栏作者&quot;,
+    goal=&quot;把研究事实改写成工程师愿意读完的、有观点的技术文章&quot;,
+    backstory=(
+        &quot;你写了八年技术博客，擅长用生活化类比解释复杂概念，&quot;
+        &quot;讨厌堆砌术语。你写的东西必须有明确观点，而不是资料罗列。&quot;
+    ),
+    verbose=True,
+)
+
+reviewer = Agent(
+    role=&quot;严格的技术主编&quot;,
+    goal=&quot;找出文章中的事实错误、逻辑漏洞和夸大表述，给出可执行的修改意见&quot;,
+    backstory=(
+        &quot;你以严苛著称，宁可让作者重写也不放行有硬伤的文章。&quot;
+        &quot;你尤其反感&#x27;最强&#x27;&#x27;颠覆&#x27;这类无依据的绝对化表述。&quot;
+    ),
+    verbose=True,
+)
+
+# ---------- 2. 定义任务，并用 context 建立依赖 ----------
+task_research = Task(
+    description=&quot;研究 CrewAI 在多 Agent 编排中的定位，列出它的核心机制与 3 个典型局限。&quot;,
+    expected_output=&quot;一份 Markdown 事实清单，每条事实后面标注来源或&#x27;待核实&#x27;。&quot;,
+    agent=researcher,
+)
+
+task_write = Task(
+    description=&quot;基于研究清单，写一篇 800 字左右的技术短文，要求有一个鲜明观点。&quot;,
+    expected_output=&quot;Markdown 格式短文，包含标题、引言、正文、结论。&quot;,
+    agent=writer,
+    context=[task_research],   # 关键：把研究产出喂给写手
+)
+
+task_review = Task(
+    description=&quot;审查上面这篇文章，逐条列出问题并给出修改建议。&quot;,
+    expected_output=&quot;一个 Markdown 表格：问题位置 | 问题类型 | 修改建议。&quot;,
+    agent=reviewer,
+    context=[task_write],      # 审查员需要看到文章
+)
+
+# ---------- 3. 组队并执行 ----------
+crew = Crew(
+    agents=[researcher, writer, reviewer],
+    tasks=[task_research, task_write, task_review],
+    process=Process.sequential,   # 流水线：研究→写作→审查
+    verbose=True,
+)
+
+if __name__ == &quot;__main__&quot;:
+    result = crew.kickoff()
+    print(&quot;=== 最终产出 ===&quot;)
+    print(result)</code></pre></figure>
+<p><strong>这个例子要你体会的是 <code>context</code> 的精确控制</strong>：审查员只依赖 <code>task_write</code>，不依赖 <code>task_research</code>。为什么？因为审查员看的是"文章本身"，如果我把研究清单也塞进去，它会分不清该审文章还是审研究，反而降低审查质量。<strong>上下文不是越多越好，是越准越好。</strong></p>
+<h3 id="示例二-带工具的层级团队-Manager-动态分派"><a href="#示例二-带工具的层级团队-Manager-动态分派" class="headerlink" title="示例二：带工具的层级团队（Manager 动态分派）"></a>示例二：带工具的层级团队（Manager 动态分派）</h3>
+<p>这个例子模拟一个"市场调研 → 竞品分析 → 报告生成"的场景，用 <code>hierarchical</code> 让经理 Agent 决定分派和验收，并给研究员配一个搜索工具。</p>
+<figure class="highlight python"><pre><code class="language-python">from crewai import Agent, Task, Crew, Process
+from crewai_tools import SerperDevTool  # 需要 SERPER_API_KEY
+
+search_tool = SerperDevTool()  # 联网搜索工具
+
+# 研究员带工具，能力更强
+market_analyst = Agent(
+    role=&quot;市场分析师&quot;,
+    goal=&quot;基于实时搜索数据，输出竞品对比结论&quot;,
+    backstory=&quot;你擅长从搜索结果里快速提取关键信息，用表格呈现对比。&quot;,
+    tools=[search_tool],
+    verbose=True,
+)
+
+report_writer = Agent(
+    role=&quot;商业报告撰写人&quot;,
+    goal=&quot;把分析结论整理成给管理层看的决策简报&quot;,
+    backstory=&quot;你写报告只讲结论和依据，从不写废话，善用要点列表。&quot;,
+    verbose=True,
+)
+
+task_analyze = Task(
+    description=&quot;调研当前主流 AI Agent 框架（CrewAI、LangGraph、AutoGen）的市场定位与差异。&quot;,
+    expected_output=&quot;一个对比表格，包含框架、核心范式、适用场景三列。&quot;,
+    agent=market_analyst,
+)
+
+task_report = Task(
+    description=&quot;基于竞品分析，写一份 300 字的管理层决策简报，给出选型建议。&quot;,
+    expected_output=&quot;简报正文，含&#x27;结论&#x27;与&#x27;依据&#x27;两个小节。&quot;,
+    agent=report_writer,
+)
+
+# 关键：不给 manager_llm 时 CrewAI 用默认经理；显式指定更可控
+crew = Crew(
+    agents=[market_analyst, report_writer],
+    tasks=[task_analyze, task_report],
+    process=Process.hierarchical,
+    manager_llm=&quot;gpt-4o&quot;,   # 经理用更强模型做调度判断
+    verbose=True,
+)
+
+if __name__ == &quot;__main__&quot;:
+    print(crew.kickoff())</code></pre></figure>
+<p><strong>注意坑点</strong>：hierarchical 模式下，worker 的 <code>allow_delegation</code> 建议设为 <code>False</code>，否则 worker 可能反过来把任务再转包给经理，形成"踢皮球"死循环，最终耗尽 <code>max_iter</code> 报错。这是我在生产环境踩过的真实坑。</p>
+<h3 id="示例三-带记忆与自定义工具的完整团队"><a href="#示例三-带记忆与自定义工具的完整团队" class="headerlink" title="示例三：带记忆与自定义工具的完整团队"></a>示例三：带记忆与自定义工具的完整团队</h3>
+<p>最后一个例子展示两件生产环境必备的东西：<strong>自定义工具</strong>（用 <code>@tool</code> 装饰器，比继承 <code>BaseTool</code> 更简洁）和<strong>跨任务记忆</strong>（<code>memory=True</code>）。</p>
+<figure class="highlight python"><pre><code class="language-python">from crewai import Agent, Task, Crew, Process
+from crewai.tools import tool
+import json
+
+# ---------- 自定义工具：从本地 JSON 查历史销量 ----------
+@tool(&quot;查询历史销量&quot;)
+def query_sales(product_id: str) -&gt; str:
+    &quot;&quot;&quot;根据商品 ID 查询本地销量数据，返回 JSON 字符串。
+    参数 product_id 形如 &#x27;SKU-001&#x27;。&quot;&quot;&quot;
+    mock_db = {
+        &quot;SKU-001&quot;: {&quot;q1&quot;: 1200, &quot;q2&quot;: 1850, &quot;trend&quot;: &quot;up&quot;},
+        &quot;SKU-002&quot;: {&quot;q1&quot;: 3400, &quot;q2&quot;: 2900, &quot;trend&quot;: &quot;down&quot;},
+    }
+    data = mock_db.get(product_id, {&quot;error&quot;: &quot;not found&quot;})
+    return json.dumps(data, ensure_ascii=False)
+
+# ---------- 数据 Agent（带工具） ----------
+data_agent = Agent(
+    role=&quot;选品数据分析师&quot;,
+    goal=&quot;基于历史销量数据，判断每个商品的主推卖点方向&quot;,
+    backstory=&quot;你只看数据说话，趋势向上就推增长，向下就推清仓理由。&quot;,
+    tools=[query_sales],
+    verbose=True,
+)
+
+# ---------- 文案 Agent ----------
+copy_agent = Agent(
+    role=&quot;电商文案策划&quot;,
+    goal=&quot;根据数据分析结论，写出有转化力的商品主图文案&quot;,
+    backstory=&quot;你写文案短平快，一句话一个卖点，绝不堆形容词。&quot;,
+    verbose=True,
+)
+
+# ---------- 合规 Agent ----------
+compliance_agent = Agent(
+    role=&quot;广告合规审查员&quot;,
+    goal=&quot;检查文案是否含绝对化用语、虚假承诺等违规表述&quot;,
+    backstory=&quot;你有一份红线清单：&#x27;最&#x27;&#x27;第一&#x27;&#x27;顶级&#x27;&#x27;100%&#x27;全部违规，发现即打回。&quot;,
+    verbose=True,
+)
+
+task_data = Task(
+    description=&quot;分析 SKU-001 和 SKU-002 的销量趋势，给出各自的主推方向。&quot;,
+    expected_output=&quot;每个 SKU 一行结论：SKU | 趋势 | 主推方向。&quot;,
+    agent=data_agent,
+)
+
+task_copy = Task(
+    description=&quot;为 SKU-001 写一条 20 字以内的主图文案。&quot;,
+    expected_output=&quot;一条纯文本文案，不含任何格式标记。&quot;,
+    agent=copy_agent,
+    context=[task_data],
+)
+
+task_compliance = Task(
+    description=&quot;审查上面的文案，判断是否合规，不合规就给出改写版本。&quot;,
+    expected_output=&quot;JSON：{&#x27;pass&#x27;: bool, &#x27;reason&#x27;: str, &#x27;revised&#x27;: str}&quot;,
+    agent=compliance_agent,
+    context=[task_copy],
+)
+
+crew = Crew(
+    agents=[data_agent, copy_agent, compliance_agent],
+    tasks=[task_data, task_copy, task_compliance],
+    process=Process.sequential,
+    memory=True,        # 开启跨任务记忆（底层是向量库 + 短期记忆）
+    verbose=True,
+)
+
+if __name__ == &quot;__main__&quot;:
+    print(crew.kickoff())</code></pre></figure>
+<p><strong>关于 <code>memory=True</code> 的实话</strong>：它底层会起短期记忆、长期记忆、实体记忆三套机制，默认用本地向量库（需要装 <code>chromadb</code> 之类依赖）。它确实能让 Agent 记住"前面聊过什么"，但<strong>也会带来不可预测的上下文注入</strong>——有时候检索出来的记忆跟当前任务八竿子打不着，反而干扰模型。我的建议是：<strong>流程确定的小团队，优先用 <code>context</code> 显式传递，<code>memory</code> 只在需要长期跨会话积累时才开</strong>。</p>
+<hr>
+<h2 id="方案对比-CrewAI-vs-LangGraph-vs-AutoGen-到底该选谁"><a href="#方案对比-CrewAI-vs-LangGraph-vs-AutoGen-到底该选谁" class="headerlink" title="方案对比：CrewAI vs LangGraph vs AutoGen，到底该选谁"></a>方案对比：CrewAI vs LangGraph vs AutoGen，到底该选谁</h2>
+<p>这三个框架经常被放在一起比，但它们解决的根本不是同一个问题。用一张表说清楚：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>CrewAI</th>
+<th>LangGraph</th>
+<th>AutoGen</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>核心抽象</strong></td>
+<td>Agent + Task + Crew（角色化团队）</td>
+<td>状态图（Node + Edge + State）</td>
+<td>可对话 Agent（群聊/双人对话）</td>
+</tr><tr>
+<td><strong>协作范式</strong></td>
+<td>上下文显式传递 + 流程编排</td>
+<td>显式定义的控制流，状态可回溯</td>
+<td>Agent 之间自由对话，动态涌现</td>
+</tr><tr>
+<td><strong>流程可控性</strong></td>
+<td>中（sequential 很稳，hierarchical 较动态）</td>
+<td><strong>极高</strong>（本质是状态机，可精确控制）</td>
+<td>低（对话走向难预测）</td>
+</tr><tr>
+<td><strong>上手成本</strong></td>
+<td><strong>低</strong>（声明式，代码量最少）</td>
+<td>高（要自己画图、管状态）</td>
+<td>中</td>
+</tr><tr>
+<td><strong>调试体验</strong></td>
+<td>中（靠 verbose 看过程）</td>
+<td><strong>好</strong>（每步状态可检查、可断点）</td>
+<td>差（对话一长就难追）</td>
+</tr><tr>
+<td><strong>适合场景</strong></td>
+<td>角色分工明确的内容/分析流水线</td>
+<td>复杂业务流、需要人工介入/回滚</td>
+<td>开放式研究、多轮博弈类任务</td>
+</tr></tbody></table>
+<p>再补一张图，直观对比三者的"协作拓扑"差异：</p>
+<div class="mermaid">
+graph LR
+    subgraph CrewAI[ CrewAI：流水线 ]
+        C1[Agent A] -->|产出| C2[Agent B] -->|产出| C3[Agent C]
+    end
+    subgraph LangGraph[ LangGraph：状态图 ]
+        L0((State)) --> L1[Node A]
+        L1 --> L2{条件分支}
+        L2 -->|通过| L3[Node B]
+        L2 -->|打回| L1
+        L3 --> L0
+    end
+    subgraph AutoGen[ AutoGen：群聊 ]
+        G1[Agent A] <--> G2[Agent B]
+        G2 <--> G3[Agent C]
+        G1 <--> G3
+    end
+</div>
+<p><strong>我的选型经验法则：</strong></p>
+<ul>
+<li>如果你的任务能画成一条<strong>清晰的流水线</strong>（谁先做、谁后做、谁审谁），且你更关心"快速搭起来、少写代码"，<strong>CrewAI 是最优解</strong>。它的声明式 API 让你几乎不用写控制逻辑。</li>
+</ul>
+<ul>
+<li>如果流程里有<strong>复杂分支、循环、需要人工审批节点、需要失败重试和状态回滚</strong>，别硬用 CrewAI，上 <strong>LangGraph</strong>。它本质是个带持久化的状态机，工程属性更强。事实上，很多团队的做法是"用 CrewAI 快速验证，稳定后用 LangGraph 重写核心流程"。</li>
+</ul>
+<ul>
+<li>如果你的场景是<strong>开放式探索</strong>（比如让几个 Agent 辩论、做头脑风暴、模拟谈判），需要 Agent 之间自由对话、动态产生新话题，那 <strong>AutoGen</strong> 的群聊模式更合适。但代价是<strong>可预测性极差</strong>，不适合要求稳定产出的生产任务。</li>
+</ul>
+<p>一句话总结：<strong>CrewAI 卖的是"组织架构"，LangGraph 卖的是"流程引擎"，AutoGen 卖的是"自由对话"</strong>。想清楚你要的是哪一种，选型就没那么纠结了。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p>这部分是我在多个生产项目里用血换来的，按重要性排序：</p>
+<p><strong>1. <code>backstory</code> 是一等公民，别糊弄。</strong> 它不是人设装饰，是行为约束。写 <code>backstory</code> 的正确姿势是：包含<strong>判断倾向</strong>（"宁可错杀"vs"尽量放行"）、<strong>工作习惯</strong>（"先列事实再下结论"）、<strong>禁止行为</strong>（"绝不编造数字"）。我见过最有效的改进，就是把一句模糊的 <code>backstory</code> 改成带明确禁令的版本，Agent 输出质量立刻稳定。</p>
+<p><strong>2. 用 <code>context</code> 精确控制信息流，别开 <code>memory</code> 图省事。</strong> 前文说过，<code>memory</code> 的检索注入不可控。显式 <code>context</code> 虽然多写几行，但每次输入是什么、从哪来，你清清楚楚。<strong>可调试性 > 少写代码</strong>。</p>
+<p><strong>3. <code>expected_output</code> 要写"验收标准"，不是"内容描述"。</strong> 差：<code>"一篇好文章"</code>。好：<code>"Markdown 格式，含标题/引言/正文/结论四部分，正文不少于 600 字，不得出现'最''第一'等绝对化用语"</code>。这段文字会直接进 prompt 约束模型，越具体越好。</p>
+<p><strong>4. hierarchical 模式下，把 worker 的 <code>allow_delegation</code> 设为 <code>False</code>。</strong> 否则 worker 会反向转包给经理，形成踢皮球循环，最终 <code>MaxIterationError</code>。这是高频坑。</p>
+<p><strong>5. 控制团队规模，3-5 个 Agent 是甜蜜点。</strong> 每多一个 Agent 就多一份 LLM 调用、多一段上下文、多一个出错点。我见过有人一上来搭 8 个 Agent 的"全自动公司"，结果成本和延迟爆炸，产出还不如 3 个 Agent。<strong>先做减法</strong>。</p>
+<p><strong>6. 给每个 Agent 单独配置模型。</strong> CrewAI 允许给不同 Agent 指定不同 LLM。实践中：<strong>调度/审查类角色用强模型</strong>（判断质量要求高），<strong>格式化/改写类角色用便宜快模型</strong>。这一条能省掉大量成本。</p>
+<p><strong>7. 生产环境必须做超时和重试。</strong> LLM 调用会抖动，工具会挂。给 <code>kickoff</code> 包一层超时控制，对关键 Task 做幂等重试。别指望框架帮你兜底。</p>
+<p><strong>8. 用 <code>verbose=True</code> 看过程，但生产环境关掉。</strong> verbose 的日志对调试价值巨大（你能看到每个 Agent 的 Thought/Action），但会污染日志、泄露 prompt，生产环境务必关掉或重定向到独立日志。</p>
+<hr>
+<h2 id="总结-Multi-Agent-的本质是-分而治之-精确通信"><a href="#总结-Multi-Agent-的本质是-分而治之-精确通信" class="headerlink" title="总结：Multi-Agent 的本质是"分而治之 + 精确通信""></a>总结：Multi-Agent 的本质是"分而治之 + 精确通信"</h2>
+<p>回到开头那个被逼疯的 Agent。它的病根不是模型不行，是<strong>架构没做职责隔离</strong>。CrewAI 给出的解法非常朴素，也非常工程化：<strong>把大 prompt 拆成岗位说明书，把隐式上下文拆成显式 <code>context</code> 依赖，把自由发挥收束成流程编排</strong>。</p>
+<p>几个要点再强调一遍：</p>
+<ul>
+<li><strong>Agent 的 <code>role/goal/backstory</code> 是行为约束，不是装饰</strong>，它们最终拼进 system prompt，直接决定输出倾向。</li>
+</ul>
+<ul>
+<li><strong>协作的物理通道是 <code>context</code></strong>，它显式、可控、可调试，比 <code>memory</code> 的隐式检索靠谱得多。</li>
+</ul>
+<ul>
+<li><strong><code>sequential</code> 稳、<code>hierarchical</code> 活但贵</strong>，按任务确定性来选。</li>
+</ul>
+<ul>
+<li><strong>选型看协作拓扑</strong>：流水线选 CrewAI，复杂流程选 LangGraph，开放对话选 AutoGen。</li>
+</ul>
+<p>最后留一个延伸思考。CrewAI 目前的协作是"静态拓扑"——团队和流程在 <code>kickoff</code> 之前就定死了。但真实团队是会"临时拉群"的：遇到新问题，动态找相关的人组队。随着 MCP（Model Context Protocol）这类标准的成熟，未来 Agent 之间可能不再靠 prompt 里塞字符串通信，而是通过标准化协议<strong>动态发现能力、按需组队</strong>。到那时，"搭一支 AI 团队"会从"写死一个 Crew"变成"声明一堆能力，让系统自己组队"。这一天不会太远，而理解今天这套上下文传递和流程编排的机制，正是理解未来的地基。</p>
+<p>毕竟，无论是人还是 Agent，<strong>能把活干好的前提，从来都是分工清楚、沟通准确</strong>。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
