@@ -741,6 +741,13 @@
       "subtopic": "CrewAI 实战：角色化多 Agent 团队的搭建与协作",
       "date": "2026-12-01",
       "url": "/2026/12/01/别再让一个 Agent 硬扛了：拆解 CrewAI 的角色编排内核，搭一支能真正协作的 AI 团队/"
+    },
+    {
+      "title": "别再把 mypy 当格式化工具：从 CPython 字节码到 FastAPI/Django，一次讲透 Python 类型系统的真实边界",
+      "category": "python",
+      "subtopic": "Python 类型系统：typing 与 mypy 静态检查实战",
+      "date": "2026-12-02",
+      "url": "/2026/12/02/别再把 mypy 当格式化工具：从 CPython 字节码到 FastAPI-Django，一次讲透 Python 类型系统的真实边界/"
     }
   ],
   "used_subtopics": {
@@ -909,6 +916,7 @@
     "K8s 灰度发布：金丝雀、蓝绿与 Argo Rollouts": "034d7703af85a23bc4988adbd40a1987f3fa22cafa52f7c3d40617548688195b",
     "PyTorch 张量计算与自动求导机制": "c42d68e3983500cd2a08e93fab03941b29a5295309a403a67c24a20384310af7",
     "PostgreSQL 高级特性：JSONB、窗口函数与物化视图": "d53a566a21c82ba6b0ca403720387623ffe8d33c492e3912d76b98653918c3db",
-    "CrewAI 实战：角色化多 Agent 团队的搭建与协作": "0384186da025f4fee486b4053856155f0a727690fe3c6f871d3ed386d153d215"
+    "CrewAI 实战：角色化多 Agent 团队的搭建与协作": "0384186da025f4fee486b4053856155f0a727690fe3c6f871d3ed386d153d215",
+    "Python 类型系统：typing 与 mypy 静态检查实战": "0515be3dbce8405cae7cbf0657b82c282dc8ab33759679ccb0fa2619d9c91b28"
   }
 }
