@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别急着加索引：从 MySQL 优化器成本模型看慢查询的真正解法 | 小曾博客</title>
+  <meta name="description" content="别急着加索引：从 MySQL 优化器成本模型看慢查询的真正解法 引言 线上一条订单查询接口，平时 30ms，某天突然飙到 2.3 秒。DBA 拉出慢日志，一条 SELECT ... WHERE user_id = ? AND status = ? ORDER BY create_time DESC LIMIT 20 赫然在列。团队第一反应：加索引。于是给 (user_id, status, cre">
+  <meta name="keywords" content="database,mysql,redis,postgresql,mongodb,elasticsearch">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别急着加索引：从 MySQL 优化器成本模型看慢查询的真正解法">
+  <meta name="twitter:description" content="别急着加索引：从 MySQL 优化器成本模型看慢查询的真正解法 引言 线上一条订单查询接口，平时 30ms，某天突然飙到 2.3 秒。DBA 拉出慢日志，一条 SELECT ... WHERE user_id = ? AND status = ? ORDER BY create_time DESC LIMIT 20 赫然在列。团队第一反应：加索引。于是给 (user_id, status, cre">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2959">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别急着加索引：从 MySQL 优化器成本模型看慢查询的真正解法">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别急着加索引：从 MySQL 优化器成本模型看慢查询的真正解法 引言 线上一条订单查询接口，平时 30ms，某天突然飙到 2.3 秒。DBA 拉出慢日志，一条 SELECT ... WHERE user_id = ? AND status = ? ORDER BY create_time DESC LIMIT 20 赫然在列。团队第一反应：加索引。于是给 (user_id, status, cre">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2959">
+  <meta property="article:published_time" content="2026-12-03T22:07:29.000Z">
+  <meta property="article:modified_time" content="2026-12-03T22:07:29.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别急着加索引-从-MySQL-优化器成本模型看慢查询的真正解法"><span class="toc-text">别急着加索引：从 MySQL 优化器成本模型看慢查询的真正解法</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-优化器是个精打细算的餐厅经理"><span class="toc-text">核心概念：优化器是个精打细算的餐厅经理</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#原理深度-优化器如何-猜-行数-以及为什么会猜错"><span class="toc-text">原理深度：优化器如何“猜”行数，以及为什么会猜错</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-基数-Cardinality-与等值查询的估算"><span class="toc-text">1. 基数（Cardinality）与等值查询的估算</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-直方图-8-0-对倾斜数据的补丁"><span class="toc-text">2. 直方图：8.0 对倾斜数据的补丁</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-排序成本-为什么-ORDER-BY-会改写执行计划"><span class="toc-text">3. 排序成本：为什么 ORDER BY 会改写执行计划</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#4-索引下推-ICP-与覆盖索引的成本差异"><span class="toc-text">4. 索引下推（ICP）与覆盖索引的成本差异</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码-三个可运行的优化案例"><span class="toc-text">实战代码：三个可运行的优化案例</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例一-用-EXPLAIN-ANALYZE-定位-估算-vs-真实-的偏差"><span class="toc-text">示例一：用 EXPLAIN ANALYZE 定位“估算 vs 真实”的偏差</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例二-覆盖索引消除回表-用执行计划验证收益"><span class="toc-text">示例二：覆盖索引消除回表，用执行计划验证收益</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例三-用直方图纠正倾斜数据的错误估算"><span class="toc-text">示例三：用直方图纠正倾斜数据的错误估算</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-索引优化在不同数据库里的不同打法"><span class="toc-text">方案对比：索引优化在不同数据库里的不同打法</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2959)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别急着加索引：从 MySQL 优化器成本模型看慢查询的真正解法</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-03"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-03</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-03"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-03</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">database</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别急着加索引-从-MySQL-优化器成本模型看慢查询的真正解法"><a href="#别急着加索引-从-MySQL-优化器成本模型看慢查询的真正解法" class="headerlink" title="别急着加索引：从 MySQL 优化器成本模型看慢查询的真正解法"></a>别急着加索引：从 MySQL 优化器成本模型看慢查询的真正解法</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>线上一条订单查询接口，平时 30ms，某天突然飙到 2.3 秒。DBA 拉出慢日志，一条 <code>SELECT ... WHERE user_id = ? AND status = ? ORDER BY create_time DESC LIMIT 20</code> 赫然在列。团队第一反应：加索引。于是给 <code>(user_id, status, create_time)</code> 建了个联合索引，压测一跑——接口还是慢，甚至有几条 SQL 的执行计划从走索引退化成了全表扫描。</p>
+<p>这不是个例。我见过太多团队把 <code>EXPLAIN</code> 当成“看有没有走索引”的开关，把“加索引”当成万能药。结果索引越加越多，写入越来越慢，慢查询却依然存在。问题的根源在于：<strong>大多数人只读了 EXPLAIN 的 <code>type</code> 和 <code>key</code> 两列，却不知道优化器是怎么在多个候选索引之间做选择的，也不知道它凭什么判断“全表扫描比走索引更便宜”。</strong></p>
+<p>这篇文章想讲的不是“EXPLAIN 有哪些列”，而是优化器的<strong>成本模型</strong>——它如何估算行数、如何给每个执行路径算一笔账、以及为什么你精心设计的索引有时反而被弃用。理解了这个，你才能从“试错式调优”升级到“推理式调优”。</p>
+<h2 id="核心概念-优化器是个精打细算的餐厅经理"><a href="#核心概念-优化器是个精打细算的餐厅经理" class="headerlink" title="核心概念：优化器是个精打细算的餐厅经理"></a>核心概念：优化器是个精打细算的餐厅经理</h2>
+<p>先打个类比。你是一家餐厅的经理（优化器），客人点了一道菜（一条 SQL）。后厨有几套做菜方案（执行计划）：</p>
+<ul>
+<li><strong>方案 A</strong>：直接翻遍整个仓库找食材（全表扫描），慢但一定能找到；</li>
+</ul>
+<ul>
+<li><strong>方案 B</strong>：先查库存台账定位到某几个货架（走二级索引），再去货架取食材，最后还要回到主仓库拿完整配料（回表）。</li>
+</ul>
+<p>经理不会盲目选“看起来更高级”的方案 B。他会算一笔账：如果客人要的食材几乎遍布整个仓库（比如查 <code>status = 1</code> 而全表 90% 都是 1），那走台账定位反而多此一举，不如直接翻仓库。<strong>这个“算账”的过程，就是 MySQL 优化器的成本估算（cost-based optimization）。</strong></p>
+<p>技术定义上，MySQL 的优化器（8.0 默认是 <code>hypergraph</code> 优化器处理 join，单表仍走经典 Volcano 模型）会为每个候选执行计划估算两个核心成本：</p>
+<ul>
+<li><strong>IO 成本</strong>：读取数据页的开销。全表扫描按聚簇索引的页数算；走二级索引按预估扫描的索引页 + 回表的随机 IO 算。</li>
+</ul>
+<ul>
+<li><strong>CPU 成本</strong>：处理行、比较条件、排序的开销。按预估扫描的行数乘以每行的 CPU 系数算。</li>
+</ul>
+<p>最终 <code>总成本 = IO成本 × io_block_read_cost + CPU成本 × row_evaluate_cost</code>。这两个系数在 MySQL 8.0 里默认分别是 <code>1.0</code> 和 <code>0.1</code>（可用 <code>mysql.engine_cost</code> 表调整）。优化器选总成本最低的那个计划。</p>
+<p>理解了这一点，你就能明白：<strong>EXPLAIN 里的 <code>rows</code> 不是真实行数，而是优化器“猜”的行数；<code>type</code> 的退化不是 bug，而是优化器算完账觉得“不划算”。</strong> 调优的本质，是让优化器的估算更接近真实，或者改变真实数据分布让它做出正确决策。</p>
+<div class="mermaid">
+graph TD
+    A[SQL 解析] --> B[生成候选执行计划]
+    B --> C{对每个计划估算成本}
+    C --> D[估算扫描行数 rows]
+    D --> E[计算 IO 成本]
+    D --> F[计算 CPU 成本]
+    E --> G[总成本 = IO + CPU]
+    F --> G
+    G --> H[选择成本最低的计划]
+    H --> I[执行并返回结果]
+    C -.-> J[统计信息: 索引基数 cardinality]
+    C -.-> K[数据分布: 直方图 histogram]
+    J --> D
+    K --> D
+</div>
+<h2 id="原理深度-优化器如何-猜-行数-以及为什么会猜错"><a href="#原理深度-优化器如何-猜-行数-以及为什么会猜错" class="headerlink" title="原理深度：优化器如何“猜”行数，以及为什么会猜错"></a>原理深度：优化器如何“猜”行数，以及为什么会猜错</h2>
+<h3 id="1-基数-Cardinality-与等值查询的估算"><a href="#1-基数-Cardinality-与等值查询的估算" class="headerlink" title="1. 基数（Cardinality）与等值查询的估算"></a>1. 基数（Cardinality）与等值查询的估算</h3>
+<p>优化器估算行数的核心依据是索引的<strong>基数</strong>——即该索引列上不同值的数量。这个值不是实时精确统计的，而是 InnoDB 通过<strong>随机采样</strong>（默认采样 20 个索引页，由 <code>innodb_stats_persistent_sample_pages</code> 控制）估算出来的。</p>
+<p>对于等值查询 <code>WHERE user_id = 123</code>，优化器估算的行数公式大致是：</p>
+<figure class="highlight "><pre><code>预估行数 ≈ 表总行数 / 索引基数(user_id)</code></pre></figure>
+<p>假设表有 100 万行，<code>user_id</code> 基数是 10 万，那它估算这个用户大约有 10 条记录。这个估算如果准，走索引没问题；但如果统计信息陈旧（比如大批量导入后没 <code>ANALYZE TABLE</code>），基数严重失真，估算就会离谱。</p>
+<p>源码层面，这个逻辑在 <code>sql/handler.cc</code> 的 <code>handler::records_in_range()</code> 和 <code>sql/opt_range.cc</code> 的 <code>get_index_for_order()</code> 附近。InnoDB 侧对应 <code>ha_innobase::records_in_range()</code>，它会调用 <code>btr_estimate_n_rows_in_range()</code> 在 B+ 树里做区间估算。关键在于：<strong>它并不真的去数，而是根据 B+ 树节点上的记录数做外推</strong>。所以数据分布极度倾斜时（比如某个 <code>status</code> 占 99%），这个外推会非常不准。</p>
+<h3 id="2-直方图-8-0-对倾斜数据的补丁"><a href="#2-直方图-8-0-对倾斜数据的补丁" class="headerlink" title="2. 直方图：8.0 对倾斜数据的补丁"></a>2. 直方图：8.0 对倾斜数据的补丁</h3>
+<p>MySQL 8.0 引入了<strong>直方图（Histogram）</strong>，正是为了解决“索引基数无法刻画数据分布”的问题。索引基数只告诉你“有多少种值”，但不告诉你“每种值各占多少”。直方图则记录了值域的分布。</p>
+<figure class="highlight sql"><pre><code class="language-sql">-- 为 status 列建立直方图，100 个桶
+ANALYZE TABLE orders UPDATE HISTOGRAM ON status WITH 100 BUCKETS;
+-- 查看直方图
+SELECT * FROM information_schema.COLUMNS
+WHERE TABLE_NAME=&#x27;orders&#x27; AND COLUMN_NAME=&#x27;status&#x27;;</code></pre></figure>
+<p>有了直方图，优化器对 <code>WHERE status = 1</code> 这种查询的估算就从“1/基数”升级为“查桶得到真实占比”。这是 8.0 相比 5.7 在估算精度上的关键提升。<strong>如果你在 8.0 上还遇到“索引该走没走”，先检查直方图有没有建。</strong></p>
+<h3 id="3-排序成本-为什么-ORDER-BY-会改写执行计划"><a href="#3-排序成本-为什么-ORDER-BY-会改写执行计划" class="headerlink" title="3. 排序成本：为什么 ORDER BY 会改写执行计划"></a>3. 排序成本：为什么 ORDER BY 会改写执行计划</h3>
+<p>回到开头的例子。<code>ORDER BY create_time DESC LIMIT 20</code> 这条 SQL，优化器有两个选择：</p>
+<ul>
+<li><strong>走 <code>(user_id, status)</code> 索引过滤</strong>，然后对结果做 filesort 排序，再取前 20；</li>
+</ul>
+<ul>
+<li><strong>走 <code>(user_id, status, create_time)</code> 联合索引</strong>，天然有序，直接取前 20，无需排序。</li>
+</ul>
+<p>如果 <code>(user_id, status)</code> 过滤后只剩几百行，filesort 成本很低，优化器可能选第一个；如果过滤后有几万行，filesort 成本飙升，它会选第二个。<strong>但注意：如果 <code>(user_id, status)</code> 过滤后只有 5 条，优化器反而会觉得“走联合索引要扫更多索引页”而选 filesort。</strong> 这就是为什么有时你加了 <code>(user_id, status, create_time)</code> 反而没被用上——数据量小的时候，优化器算账觉得不划算。</p>
+<p><code>LIMIT</code> 还会影响估算。优化器知道只需要 20 行，如果它能从索引里快速找到 20 行满足条件的，就提前停止扫描。这个逻辑在 <code>sql/opt_limit.cc</code> 的 <code>JOIN::optimize()</code> 里，<code>LIMIT</code> 会反向影响 <code>rows_examined</code> 的估算，进而影响成本。</p>
+<h3 id="4-索引下推-ICP-与覆盖索引的成本差异"><a href="#4-索引下推-ICP-与覆盖索引的成本差异" class="headerlink" title="4. 索引下推（ICP）与覆盖索引的成本差异"></a>4. 索引下推（ICP）与覆盖索引的成本差异</h3>
+<p><code>EXPLAIN</code> 的 <code>Extra</code> 列里，<code>Using index condition</code>（ICP）和 <code>Using index</code>（覆盖索引）是两个高频但常被混淆的标志。</p>
+<ul>
+<li><strong>覆盖索引</strong>：查询所需的所有列都在索引里，无需回表。成本 = 纯索引页 IO。</li>
+</ul>
+<ul>
+<li><strong>索引下推</strong>：索引里只有部分条件下推，仍需回表，但能在索引层先过滤掉不满足的行，减少回表次数。</li>
+</ul>
+<p>从成本模型看，覆盖索引省掉了<strong>全部回表随机 IO</strong>，这是巨大的优势。所以实战中，<strong>能做成覆盖索引的查询，优化器几乎必然选它</strong>。而 ICP 的收益取决于过滤率——如果下推的条件能过滤掉 90% 的行，回表次数减少 10 倍，收益显著；如果过滤率低，ICP 的开销（额外的条件判断 CPU）可能让优化器放弃它。</p>
+<h2 id="实战代码-三个可运行的优化案例"><a href="#实战代码-三个可运行的优化案例" class="headerlink" title="实战代码：三个可运行的优化案例"></a>实战代码：三个可运行的优化案例</h2>
+<p>下面所有示例基于 MySQL 8.0，可在一个测试库里完整跑通。</p>
+<h3 id="示例一-用-EXPLAIN-ANALYZE-定位-估算-vs-真实-的偏差"><a href="#示例一-用-EXPLAIN-ANALYZE-定位-估算-vs-真实-的偏差" class="headerlink" title="示例一：用 EXPLAIN ANALYZE 定位“估算 vs 真实”的偏差"></a>示例一：用 EXPLAIN ANALYZE 定位“估算 vs 真实”的偏差</h3>
+<figure class="highlight sql"><pre><code class="language-sql">-- 建表：模拟订单表
+CREATE TABLE orders (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  status TINYINT NOT NULL,        -- 0:待付 1:已付 2:已发货 3:完成
+  create_time DATETIME NOT NULL,
+  amount DECIMAL(10,2) NOT NULL,
+  KEY idx_user_status (user_id, status),
+  KEY idx_create_time (create_time)
+) ENGINE=InnoDB;
+
+-- 造 100 万条数据，注意 status 分布极度倾斜：90% 是 1（已付）
+-- （实际可用存储过程或脚本批量插入，这里示意核心逻辑）
+INSERT INTO orders (user_id, status, create_time, amount)
+SELECT
+  FLOOR(RAND() * 100000),                    -- 10 万个不同用户
+  IF(RAND() &lt; 0.9, 1, FLOOR(RAND() * 4)),    -- 90% 是状态 1
+  NOW() - INTERVAL FLOOR(RAND() * 365) DAY,
+  ROUND(RAND() * 1000, 2)
+FROM information_schema.COLUMNS a
+JOIN information_schema.COLUMNS b
+LIMIT 1000000;
+
+ANALYZE TABLE orders;  -- 更新统计信息
+
+-- 关键：EXPLAIN ANALYZE 会真实执行并对比估算行数与实际行数
+EXPLAIN ANALYZE
+SELECT id, amount FROM orders
+WHERE user_id = 50000 AND status = 1
+ORDER BY create_time DESC LIMIT 20;</code></pre></figure>
+<p><code>EXPLAIN ANALYZE</code> 的输出会显示类似 <code>(cost=... rows=10) (actual time=... rows=15 loops=1)</code> 的对比。<strong>如果 <code>rows</code> 估算和 <code>actual rows</code> 差一个数量级，说明统计信息失真，这是调优的第一信号。</strong> 传统 <code>EXPLAIN</code> 只给估算值，8.0.18+ 的 <code>EXPLAIN ANALYZE</code> 才给真实值——这是排查“优化器猜错”的利器。</p>
+<h3 id="示例二-覆盖索引消除回表-用执行计划验证收益"><a href="#示例二-覆盖索引消除回表-用执行计划验证收益" class="headerlink" title="示例二：覆盖索引消除回表，用执行计划验证收益"></a>示例二：覆盖索引消除回表，用执行计划验证收益</h3>
+<figure class="highlight sql"><pre><code class="language-sql">-- 场景：列表页只需要 id、status、create_time 三列
+-- 原查询：走 idx_user_status，需回表取 create_time 和 amount
+EXPLAIN
+SELECT id, status, create_time FROM orders
+WHERE user_id = 50000
+ORDER BY create_time DESC LIMIT 20;
+-- 预期 Extra 含 &quot;Using filesort&quot;，因为 idx_user_status 不含 create_time
+
+-- 优化：建覆盖索引，把查询列全包进去
+ALTER TABLE orders ADD KEY idx_user_ct_status (user_id, create_time, status);
+
+-- 再次 EXPLAIN，注意 key 变化和 Extra 中的 &quot;Using index&quot;
+EXPLAIN
+SELECT id, status, create_time FROM orders
+WHERE user_id = 50000
+ORDER BY create_time DESC LIMIT 20;
+-- 预期：key=idx_user_ct_status, Extra=&quot;Using index&quot;（覆盖索引，无回表）
+-- 且 create_time 在索引中天然有序，消除 filesort
+
+-- 注意：id 是主键，二级索引叶子节点天然带主键，所以 SELECT id 也算覆盖</code></pre></figure>
+<p>这里的关键决策是<strong>联合索引的列顺序</strong>。<code>(user_id, create_time, status)</code> 而非 <code>(user_id, status, create_time)</code>，是因为 <code>ORDER BY create_time</code> 需要 <code>create_time</code> 紧跟在等值条件 <code>user_id</code> 之后才能利用索引有序性消除排序。如果 <code>status</code> 插在中间，<code>create_time</code> 就不再全局有序，filesort 又回来了。<strong>这是联合索引设计中最容易踩的坑：等值条件在前，排序列紧跟其后，范围条件放最后。</strong></p>
+<h3 id="示例三-用直方图纠正倾斜数据的错误估算"><a href="#示例三-用直方图纠正倾斜数据的错误估算" class="headerlink" title="示例三：用直方图纠正倾斜数据的错误估算"></a>示例三：用直方图纠正倾斜数据的错误估算</h3>
+<figure class="highlight sql"><pre><code class="language-sql">-- 问题复现：status 分布 90% 是 1，优化器可能误判走全表扫描
+EXPLAIN
+SELECT id FROM orders WHERE status = 1 LIMIT 100;
+-- 若输出 type=ALL，说明优化器认为走 idx 不划算（因为要回表 90 万次）
+
+-- 但如果是查 status = 3（占比极低），应该走索引
+EXPLAIN
+SELECT id FROM orders WHERE status = 3 LIMIT 100;
+
+-- 建立直方图，让优化器知道 status=1 占 90%，status=3 占极少
+ANALYZE TABLE orders UPDATE HISTOGRAM ON status WITH 64 BUCKETS;
+
+-- 再次 EXPLAIN status=3，观察 rows 估算是否更接近真实
+EXPLAIN
+SELECT id FROM orders WHERE status = 3 LIMIT 100;
+
+-- 验证直方图生效：查看统计信息
+SELECT
+  COLUMN_NAME,
+  HISTOGRAM-&gt;&gt;&#x27;$.&quot;number-of-buckets-specified&quot;&#x27; AS buckets,
+  JSON_LENGTH(HISTOGRAM-&gt;&gt;&#x27;$.buckets&#x27;) AS actual_buckets
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = &#x27;orders&#x27;
+  AND COLUMN_NAME = &#x27;status&#x27;;</code></pre></figure>
+<p>直方图的价值在于：<strong>它让优化器对“不走索引”这个决策更有底气，也让“该走索引”的查询不被误杀。</strong> 对于 <code>status = 3</code> 这种低占比查询，建了直方图后优化器能准确知道只占 2.5%，从而坚定选择走索引。</p>
+<h2 id="方案对比-索引优化在不同数据库里的不同打法"><a href="#方案对比-索引优化在不同数据库里的不同打法" class="headerlink" title="方案对比：索引优化在不同数据库里的不同打法"></a>方案对比：索引优化在不同数据库里的不同打法</h2>
+<p>既然标签里带了 redis、postgresql、mongodb、elasticsearch，不妨横向对比一下——<strong>“慢查询优化”这件事，不同存储的底层哲学完全不同</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>MySQL (InnoDB)</th>
+<th>PostgreSQL</th>
+<th>MongoDB</th>
+<th>Elasticsearch</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>优化器类型</td>
+<td>成本模型 + 规则兜底</td>
+<td>成本模型（更成熟，支持遗传算法搜索 join 顺序）</td>
+<td>基于索引选择的规则+成本混合</td>
+<td>基于 Lucene 的查询重写 + 打分</td>
+</tr><tr>
+<td>统计信息来源</td>
+<td>采样估算 + 直方图</td>
+<td>精确统计（<code>pg_statistic</code>）+ 多列统计</td>
+<td><code>explain()</code> 提供执行统计</td>
+<td>分片级统计</td>
+</tr><tr>
+<td>索引结构</td>
+<td>B+ 树（聚簇+二级）</td>
+<td>B 树（堆表 + 索引）</td>
+<td>B 树 / 哈希 / 文本 / 地理</td>
+<td>倒排索引</td>
+</tr><tr>
+<td>典型陷阱</td>
+<td>回表成本、索引失效、统计陈旧</td>
+<td>表膨胀导致估算偏差、<code>autovacuum</code> 不及时</td>
+<td>无索引全集合扫描、内存不足</td>
+<td>深分页、映射爆炸</td>
+</tr><tr>
+<td>调优核心</td>
+<td>覆盖索引 + 直方图 + 联合索引列序</td>
+<td><code>EXPLAIN (ANALYZE, BUFFERS)</code> + 部分索引</td>
+<td><code>explain("executionStats")</code> 看 <code>totalDocsExamined</code></td>
+<td>避免深分页、合理分片、<code>_source</code> 过滤</td>
+</tr></tbody></table>
+<p>几个值得展开的点：</p>
+<p><strong>PostgreSQL 的优化器比 MySQL 更“敢”做复杂决策</strong>，它会对 join 顺序做遗传算法搜索（当表数超过 <code>geqo_threshold</code>），而 MySQL 8.0 的 hypergraph 优化器虽然支持 bushy tree，但在复杂 join 上仍偏保守。所以 PG 上“执行计划突变”往往源于统计信息或 <code>autovacuum</code>，而 MySQL 上更多源于索引设计。</p>
+<p><strong>MongoDB 的 <code>explain("executionStats")</code> 里 <code>totalDocsExamined</code> 与 <code>nReturned</code> 的比值</strong>，是判断索引效率的黄金指标——比值接近 1 说明索引精准，比值巨大说明在扫大量文档。这和 MySQL 的“扫描行数 vs 返回行数”是同一个思路。</p>
+<p><strong>Elasticsearch 的“慢查询”本质是倒排索引的查询重写和分片聚合问题</strong>，深分页（<code>from + size > 10000</code>）是经典坑，解法是 <code>search_after</code> 或 <code>scroll</code>。它和关系型数据库的索引优化不是一个维度，但“先看执行计划、再优化”的方法论是通用的。</p>
+<p>回到 MySQL 内部，还有一种常被忽视的对比：<strong>强制索引（<code>FORCE INDEX</code>）vs 让优化器自己选</strong>。很多人一遇到“该走索引没走”就 <code>FORCE INDEX</code>，这在短期有效，但埋下隐患——数据分布变化后，强制索引可能变成灾难。<strong>正确做法是修正统计信息（<code>ANALYZE TABLE</code>、直方图）让优化器自己选对，而不是替它做决定。</strong> 只有在极少数“优化器已知 bug”或“统计信息无法修正”的场景，才用 hint 兜底，并注释清楚原因。</p>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p><strong>1. 先看 <code>EXPLAIN ANALYZE</code> 的估算偏差，再谈加索引。</strong> 估算 <code>rows</code> 与实际差 10 倍以上，先 <code>ANALYZE TABLE</code>、建直方图，而不是加索引。加索引是最后手段，不是第一反应。</p>
+<p><strong>2. 联合索引列序遵循“ESR 原则”：等值（Equality）→ 排序（Sort）→ 范围（Range）。</strong> 等值条件放最前，排序列紧跟，范围条件垫底。把范围条件放中间，后面的列就失去了索引有序性。</p>
+<p><strong>3. 覆盖索引是性价比最高的优化，但要警惕“索引膨胀”。</strong> 每个覆盖索引都在增加写入成本和存储。用 <code>sys.schema_unused_indexes</code> 和 <code>sys.schema_redundant_indexes</code> 定期清理无用/冗余索引。</p>
+<p><strong>4. <code>LIMIT</code> 分页的深分页陷阱。</strong> <code>LIMIT 100000, 20</code> 会扫描 100020 行再丢弃前 10 万行。改用游标分页：<code>WHERE id > last_id ORDER BY id LIMIT 20</code>，或延迟关联：先用覆盖索引查主键再回表。</p>
+<p><strong>5. 统计信息陈旧是隐形杀手。</strong> 大批量导入、删除后必须 <code>ANALYZE TABLE</code>。设置合理的 <code>innodb_stats_auto_recalc</code>，但对大表建议手动控制采样页数 <code>innodb_stats_persistent_sample_pages</code>（默认 20 页，大表可调到 100+ 提升估算精度）。</p>
+<p><strong>6. 别迷信 <code>type=ref</code>。</strong> <code>type=range</code> 在范围查询里完全正常，<code>type=index</code>（全索引扫描）在覆盖索引场景下也可能合理。判断标准是 <code>rows</code> 估算和实际扫描量的对比，不是 <code>type</code> 的等级。</p>
+<p><strong>7. 索引失效的常见原因清单</strong>：列上做函数运算（<code>WHERE DATE(create_time)=...</code>）、隐式类型转换（字符串列传数字）、<code>LIKE '%xxx'</code> 前导通配、<code>OR</code> 连接不同索引列、<code>!=</code> 和 <code>NOT IN</code> 在低选择性列上。这些不是“优化器不聪明”，而是索引结构根本用不上。</p>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头那条订单查询。真正的问题不是“缺索引”，而是<strong>优化器对 <code>user_id + status</code> 组合的估算失真，加上 <code>ORDER BY</code> 的排序成本没被正确权衡</strong>。解法三步走：先用 <code>EXPLAIN ANALYZE</code> 对比估算与真实，再用直方图修正倾斜数据的估算，最后用 <code>(user_id, create_time, status)</code> 覆盖索引同时消除回表和 filesort。</p>
+<p><strong>EXPLAIN 不是“有没有走索引”的体检表，而是优化器“算账过程”的账本。</strong> 读懂这本账，你才能理解它为什么选 A 不选 B，才能从“加索引试错”升级到“修正估算、引导决策”。索引优化的终点，不是索引越多越好，而是<strong>让优化器的每一次成本计算都建立在准确的统计信息之上，然后信任它的选择</strong>——这比任何 <code>FORCE INDEX</code> 都更稳健。</p>
+<p>延伸思考：MySQL 8.0 的 hypergraph 优化器在复杂 join 上仍有提升空间，未来版本（以及 9.x 的演进）在统计信息和代价模型上会持续向 PostgreSQL 靠拢。作为架构师，与其记住“哪些 SQL 该加什么索引”，不如建立“<strong>数据分布 → 统计信息 → 成本估算 → 执行计划</strong>”这条因果链的直觉。这条链想清楚了，换任何数据库，调优方法论都是相通的。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
