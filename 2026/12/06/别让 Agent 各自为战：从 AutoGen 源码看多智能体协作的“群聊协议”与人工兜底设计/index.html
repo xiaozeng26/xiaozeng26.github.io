@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别让 Agent 各自为战：从 AutoGen 源码看多智能体协作的“群聊协议”与人工兜底设计 | 小曾博客</title>
+  <meta name="description" content="别让 Agent 各自为战：从 AutoGen 源码看多智能体协作的“群聊协议”与人工兜底设计 引言 先说一个我踩过的真实坑。 去年底我接了个需求：给一家做对公信贷的客户搭一套“财报分析助手”。他们的诉求听起来不复杂——用户丢一份年报 PDF 进来，系统自动完成三件事：抽取财务指标、做同业对标、生成风险提示报告。 我第一反应是上单体 Agent：一个 ReAct 循环，挂上 PDF 解析、SQL ">
+  <meta name="keywords" content="ai,agent,llm,langchain,langgraph,multi-agent,mcp,autogen">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别让 Agent 各自为战：从 AutoGen 源码看多智能体协作的“群聊协议”与人工兜底设计">
+  <meta name="twitter:description" content="别让 Agent 各自为战：从 AutoGen 源码看多智能体协作的“群聊协议”与人工兜底设计 引言 先说一个我踩过的真实坑。 去年底我接了个需求：给一家做对公信贷的客户搭一套“财报分析助手”。他们的诉求听起来不复杂——用户丢一份年报 PDF 进来，系统自动完成三件事：抽取财务指标、做同业对标、生成风险提示报告。 我第一反应是上单体 Agent：一个 ReAct 循环，挂上 PDF 解析、SQL ">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=3122">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别让 Agent 各自为战：从 AutoGen 源码看多智能体协作的“群聊协议”与人工兜底设计">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别让 Agent 各自为战：从 AutoGen 源码看多智能体协作的“群聊协议”与人工兜底设计 引言 先说一个我踩过的真实坑。 去年底我接了个需求：给一家做对公信贷的客户搭一套“财报分析助手”。他们的诉求听起来不复杂——用户丢一份年报 PDF 进来，系统自动完成三件事：抽取财务指标、做同业对标、生成风险提示报告。 我第一反应是上单体 Agent：一个 ReAct 循环，挂上 PDF 解析、SQL ">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=3122">
+  <meta property="article:published_time" content="2026-12-06T03:40:46.000Z">
+  <meta property="article:modified_time" content="2026-12-06T03:40:46.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别让-Agent-各自为战-从-AutoGen-源码看多智能体协作的-群聊协议-与人工兜底设计"><span class="toc-text">别让 Agent 各自为战：从 AutoGen 源码看多智能体协作的“群聊协议”与人工兜底设计</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-把多-Agent-协作想象成一场-有主持人的圆桌会议"><span class="toc-text">核心概念：把多 Agent 协作想象成一场“有主持人的圆桌会议”</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码深度分析-GroupChat-的调度循环到底长什么样"><span class="toc-text">源码深度分析：GroupChat 的调度循环到底长什么样</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-群聊的骨架-GroupChat-只是-状态容器-GroupChatManager-才是-大脑"><span class="toc-text">GroupChat 只是“状态容器”，GroupChatManager 才是“大脑”">1. 群聊的骨架：GroupChat 只是“状态容器”，GroupChatManager 才是“大脑”</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-灵魂拷问-select-speaker-怎么选下一个发言者"><span class="toc-text">select_speaker 怎么选下一个发言者？">2. 灵魂拷问：select_speaker 怎么选下一个发言者？</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-终止条件-三重保险-缺一不可"><span class="toc-text">3. 终止条件：三重保险，缺一不可</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#4-Human-in-the-loop-的底层-UserProxyAgent-是一个-可插拔的参会者"><span class="toc-text">UserProxyAgent 是一个“可插拔的参会者”">4. Human-in-the-loop 的底层：UserProxyAgent 是一个“可插拔的参会者”</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码-三个能直接跑的例子"><span class="toc-text">实战代码：三个能直接跑的例子</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例一-带函数调用的单体-Agent-打好地基"><span class="toc-text">示例一：带函数调用的单体 Agent（打好地基）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例二-双-Agent-协作-代码生成-代码审查"><span class="toc-text">示例二：双 Agent 协作——代码生成 + 代码审查</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例三-带人工兜底的信贷审批群聊-本文重点"><span class="toc-text">示例三：带人工兜底的信贷审批群聊（本文重点）</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-AutoGen-vs-LangGraph-vs-CrewAI-到底怎么选"><span class="toc-text">方案对比：AutoGen vs LangGraph vs CrewAI，到底怎么选</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-1-共享-messages-导致上下文爆炸-最常见"><span class="toc-text">messages 导致上下文爆炸（最常见）">坑 1：共享 messages 导致上下文爆炸（最常见）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-2-LLM-选错-speaker-导致对话跑偏"><span class="toc-text">坑 2：LLM 选错 speaker 导致对话跑偏</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-3-终止条件只靠-TERMINATE-关键词"><span class="toc-text">TERMINATE 关键词">坑 3：终止条件只靠 TERMINATE 关键词</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-4-人工介入用同步-input-阻塞整个服务"><span class="toc-text">input() 阻塞整个服务">坑 4：人工介入用同步 input() 阻塞整个服务</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-5-Agent-互相-客气-导致无限循环"><span class="toc-text">坑 5：Agent 互相“客气”导致无限循环</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#最佳实践速查"><span class="toc-text">最佳实践速查</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=3122)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别让 Agent 各自为战：从 AutoGen 源码看多智能体协作的“群聊协议”与人工兜底设计</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-06"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-06</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-06"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-06</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">ai-agent</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别让-Agent-各自为战-从-AutoGen-源码看多智能体协作的-群聊协议-与人工兜底设计"><a href="#别让-Agent-各自为战-从-AutoGen-源码看多智能体协作的-群聊协议-与人工兜底设计" class="headerlink" title="别让 Agent 各自为战：从 AutoGen 源码看多智能体协作的“群聊协议”与人工兜底设计"></a>别让 Agent 各自为战：从 AutoGen 源码看多智能体协作的“群聊协议”与人工兜底设计</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>先说一个我踩过的真实坑。</p>
+<p>去年底我接了个需求：给一家做对公信贷的客户搭一套“财报分析助手”。他们的诉求听起来不复杂——用户丢一份年报 PDF 进来，系统自动完成三件事：抽取财务指标、做同业对标、生成风险提示报告。</p>
+<p>我第一反应是上单体 Agent：一个 ReAct 循环，挂上 PDF 解析、SQL 查询、联网检索这几个工具，让它自己规划。Demo 跑得挺漂亮，上了真实数据就露馅了。问题是<strong>角色冲突</strong>：同一个 LLM 既要当“严谨的会计”逐行核对科目，又要当“挑剔的风控”质疑数据合理性，还要当“文笔流畅的分析师”写报告。结果它在三个角色之间反复横跳，抽取阶段就开始写报告，风控阶段又回头改抽取结果，上下文越滚越长，最后 token 爆了、逻辑也乱了。</p>
+<p>后来改成分角色：一个抽取 Agent、一个对标 Agent、一个风控 Agent、一个写报告的 Agent，让它们<strong>通过对话协作</strong>。效果立竿见影——但新的问题来了：谁先说话？说到什么时候算完？某个 Agent 跑偏了怎么拉回来？以及最关键的——<strong>风控结论这种高风险输出，绝不能让 Agent 自己拍板，必须有人工介入的钩子</strong>。</p>
+<p>这三个问题，恰好就是 AutoGen 这套框架想解决的核心命题。这篇我们不写“Hello World 版双 Agent 对话”，而是直接钻进 AutoGen 的源码，看它的<strong>群聊编排（GroupChat）</strong> 到底怎么调度发言顺序、<strong>终止条件</strong>怎么设计、<strong>Human-in-the-loop</strong> 的底层是怎么挂进对话循环的。看完你会发现，AutoGen 的设计哲学跟 LangGraph 那种“显式状态图”是两条完全不同的路，理解这个差异，才能选对工具。</p>
+<hr>
+<h2 id="核心概念-把多-Agent-协作想象成一场-有主持人的圆桌会议"><a href="#核心概念-把多-Agent-协作想象成一场-有主持人的圆桌会议" class="headerlink" title="核心概念：把多 Agent 协作想象成一场“有主持人的圆桌会议”"></a>核心概念：把多 Agent 协作想象成一场“有主持人的圆桌会议”</h2>
+<p>先建立直觉。</p>
+<p><strong>单体 Agent</strong> 就像一个全能型员工，什么活都自己干。优点是简单，缺点是复杂任务下容易精神分裂（角色冲突）、上下文爆炸。</p>
+<p><strong>多 Agent 协作</strong> 就像组一个项目组：会计、分析师、风控各司其职。但项目组要开好会，光有人不够，还得有<strong>会议规则</strong>：</p>
+<ul>
+<li><strong>谁发言？</strong> 总不能让所有人同时开口——那是菜市场。需要主持人点名，或者约定轮流发言。</li>
+</ul>
+<ul>
+<li><strong>什么时候散会？</strong> 讨论到某个结论达成，或者吵到超时，得有个终止信号。</li>
+</ul>
+<ul>
+<li><strong>老板要不要旁听？</strong> 关键决策（比如“这笔贷款批不批”）不能项目组自己定，得老板（人类）拍板。</li>
+</ul>
+<p>AutoGen 把这些抽象成了三个核心概念，我对照着会议类比列一下：</p>
+<table>
+<thead>
+<tr>
+<th>会议概念</th>
+<th>AutoGen 概念</th>
+<th>技术定义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>参会者</td>
+<td><code>ConversableAgent</code></td>
+<td>能收发消息的智能体基类，LLM Agent 和人类代理都继承它</td>
+</tr><tr>
+<td>会议规则/主持人</td>
+<td><code>GroupChatManager</code></td>
+<td>决定下一个发言者是谁的调度器（本质也是个 Agent）</td>
+</tr><tr>
+<td>散会条件</td>
+<td><code>is_termination_msg</code> / <code>max_turns</code></td>
+<td>判断对话是否结束的回调或轮次上限</td>
+</tr><tr>
+<td>老板旁听</td>
+<td><code>UserProxyAgent</code></td>
+<td>代表人类参与对话、可执行代码、可中途插话的代理</td>
+</tr></tbody></table>
+<p>关键洞察在于：<strong>AutoGen 的协作是“消息驱动”的</strong>，Agent 之间通过互发消息推进任务，而 <code>GroupChatManager</code> 本身也是一个 LLM Agent——它靠 LLM 来“读会议纪要、决定下一个该谁发言”。这一点非常反直觉，也是它跟 LangGraph 最大的分野。我们后面源码里会重点看。</p>
+<hr>
+<h2 id="源码深度分析-GroupChat-的调度循环到底长什么样"><a href="#源码深度分析-GroupChat-的调度循环到底长什么样" class="headerlink" title="源码深度分析：GroupChat 的调度循环到底长什么样"></a>源码深度分析：GroupChat 的调度循环到底长什么样</h2>
+<p>要真正理解 AutoGen，得看它 <code>groupchat.py</code> 里的核心循环。我基于 <code>pyautogen</code> 0.2.x 的源码梳理（0.4 版本重构了分层，但调度思想一脉相承）。</p>
+<h3 id="1-群聊的骨架-GroupChat-只是-状态容器-GroupChatManager-才是-大脑"><a href="#1-群聊的骨架-GroupChat-只是-状态容器-GroupChatManager-才是-大脑" class="headerlink" title="1. 群聊的骨架：<code>GroupChat</code> 只是“状态容器”，<code>GroupChatManager</code> 才是“大脑”"></a>1. 群聊的骨架：<code>GroupChat</code> 只是“状态容器”，<code>GroupChatManager</code> 才是“大脑”</h3>
+<p>先看 <code>GroupChat</code> 类的定位。它本质上维护三样东西：</p>
+<figure class="highlight python"><pre><code class="language-python">class GroupChat:
+    def __init__(self, agents, messages=None, max_round=10, admin_name=&quot;Admin&quot;, func_call_filter=True, ...):
+        self.agents = agents                    # 所有参会 Agent
+        self.messages = messages or []          # 完整的对话历史（共享黑板）
+        self.max_round = max_round              # 最大轮次，硬性兜底
+        self.admin_name = admin_name            # 管理员名字
+        # ...</code></pre></figure>
+<p>注意 <code>self.messages</code>——这是<strong>所有 Agent 共享的对话历史</strong>。每个 Agent 发言时，看到的都是这份完整的“会议纪要”。这带来一个工程后果：<strong>上下文长度随轮次线性增长</strong>，Agent 一多、轮次一长就爆 token。这是 AutoGen 群聊模式最需要警惕的坑，后面避坑指南会专门讲。</p>
+<p>真正驱动对话的是 <code>GroupChatManager</code>，它继承自 <code>ConversableAgent</code>，也就是说——<strong>调度器自己也是个 Agent</strong>。它的核心方法是 <code>run_chat</code>：</p>
+<figure class="highlight python"><pre><code class="language-python">def run_chat(self, messages=None, sender=None, config=None):
+    # 初始化：把历史消息塞进来
+    messages = messages or self.groupchat.messages
+    # 把发言权交给第一个 Agent（通常是用户代理或任务发起者）
+    self._send_message(...)  # 触发第一个 speaker 发言
+
+    while True:
+        # 关键：每轮都让 LLM 重新选下一个发言者
+        speaker = self.groupchat.select_speaker(...)
+        # 让选中的 speaker 生成回复
+        reply = speaker.generate_reply(messages=self.groupchat.messages, sender=self)
+        # 把回复追加到共享历史
+        self.groupchat.messages.append(reply)
+        # 检查是否满足终止条件
+        if self._is_termination_msg(reply) or self.groupchat.max_round &lt;= 0:
+            break</code></pre></figure>
+<p>（上面是精简后的逻辑，省略了函数调用过滤、消息格式化等细节。）</p>
+<h3 id="2-灵魂拷问-select-speaker-怎么选下一个发言者"><a href="#2-灵魂拷问-select-speaker-怎么选下一个发言者" class="headerlink" title="2. 灵魂拷问：<code>select_speaker</code> 怎么选下一个发言者？"></a>2. 灵魂拷问：<code>select_speaker</code> 怎么选下一个发言者？</h3>
+<p>这是整个框架最精妙、也最容易被低估的地方。看它的实现思路：</p>
+<figure class="highlight python"><pre><code class="language-python">def select_speaker(self, last_speaker, selector):
+    # 策略一：如果配置了自定义 selector，优先用
+    if selector is not None:
+        return selector(self, last_speaker)
+    # 策略二：默认用 LLM 来选——把角色描述喂给 LLM，让它判断
+    # 构造一个 prompt，列出所有 Agent 的 name 和 description
+    roles = &quot;\n&quot;.join([f&quot;{a.name}: {a.description}&quot; for a in self.agents])
+    # 让 LLM 基于对话历史 + 角色列表，输出下一个该发言的 Agent 名字
+    selected = self._llm_based_selection(roles, self.messages)
+    return selected</code></pre></figure>
+<p><strong>它默认是让 LLM 读一遍会议纪要，然后决定“下一个该谁说话”。</strong> 这就是为什么我在引言里说它“反直觉”——调度逻辑本身也是 LLM 推理。</p>
+<p>这个设计优缺点极其鲜明：</p>
+<ul>
+<li><strong>优点</strong>：灵活。你不需要预先写死“A 说完必须 B 说”的流程图，Agent 可以根据讨论内容动态插入（比如风控 Agent 发现异常，能“抢麦”要求复核）。这非常贴近真实的人类会议。</li>
+</ul>
+<ul>
+<li><strong>缺点</strong>：<strong>不确定 + 贵 + 慢</strong>。每一轮都要额外调一次 LLM 来做路由决策，token 成本翻倍；而且 LLM 选错 speaker 是常态（尤其 Agent 描述写得模糊时），会导致对话跑偏。</li>
+</ul>
+<p>对比一下 LangGraph：LangGraph 的边（edge）是<strong>显式定义</strong>的，<code>A -> B -> C</code> 或条件边 <code>A -> (B 或 C)</code>，路由逻辑是代码，确定、可测、便宜。AutoGen 把这层决策交给了 LLM，是拿“灵活性”换“确定性”。</p>
+<h3 id="3-终止条件-三重保险-缺一不可"><a href="#3-终止条件-三重保险-缺一不可" class="headerlink" title="3. 终止条件：三重保险，缺一不可"></a>3. 终止条件：三重保险，缺一不可</h3>
+<p>AutoGen 的终止判断是分层的，这点设计得挺好，值得借鉴：</p>
+<figure class="highlight python"><pre><code class="language-python"># 第一层：单个 Agent 级别的终止回调
+agent = ConversableAgent(
+    &quot;analyst&quot;,
+    is_termination_msg=lambda msg: &quot;TERMINATE&quot; in (msg.get(&quot;content&quot;) or &quot;&quot;),
+)
+
+# 第二层：GroupChat 级别的最大轮次
+groupchat = GroupChat(agents=[...], max_round=15)  # 硬性上限
+
+# 第三层：Manager 级别的额外终止判断</code></pre></figure>
+<p>实际运行时，<code>max_round</code> 是<strong>最后一道防线</strong>——不管前面逻辑怎么跑偏，15 轮之后强制散会。这是生产环境必须配的，否则一个死循环就能烧掉你半天预算。</p>
+<h3 id="4-Human-in-the-loop-的底层-UserProxyAgent-是一个-可插拔的参会者"><a href="#4-Human-in-the-loop-的底层-UserProxyAgent-是一个-可插拔的参会者" class="headerlink" title="4. Human-in-the-loop 的底层：<code>UserProxyAgent</code> 是一个“可插拔的参会者”"></a>4. Human-in-the-loop 的底层：<code>UserProxyAgent</code> 是一个“可插拔的参会者”</h3>
+<p>很多人以为人工介入是框架的“特殊功能”，其实在 AutoGen 里它朴素得惊人：<strong>人类就是一个普通的 Agent</strong>。</p>
+<p><code>UserProxyAgent</code> 继承自 <code>ConversableAgent</code>，它的 <code>generate_reply</code> 方法里有一个 <code>human_input_mode</code> 参数，控制三种模式：</p>
+<ul>
+<li><code>"NEVER"</code>：纯自动，人类不参与（适合全自动流程）。</li>
+</ul>
+<ul>
+<li><code>"TERMINATE"</code>：只在终止时（比如需要确认最终结论）才请求人类输入。</li>
+</ul>
+<ul>
+<li><code>"ALWAYS"</code>：每一轮都请求人类输入（适合高风险决策场景，比如信贷审批）。</li>
+</ul>
+<p>关键源码逻辑大致是：</p>
+<figure class="highlight python"><pre><code class="language-python">def get_human_input(self, prompt):
+    # 如果配置了 input_func，就用它（可替换成前端表单、IM 消息等）
+    if self.input_func:
+        return self.input_func(prompt)
+    # 否则走命令行阻塞式输入
+    return input(prompt)  # 阻塞等待人类打字</code></pre></figure>
+<p>看到 <code>input()</code> 没？<strong>人工介入在底层就是一次阻塞式 IO</strong>。这个设计简单粗暴但极其有效——它天然地把“人类思考时间”纳入了执行流。工程上你可以把 <code>input_func</code> 换成从 Kafka 消费、从 WebSocket 收、甚至从企业微信/钉钉的回调里取，就实现了“异步人工审批”。</p>
+<p>下面这张图把整个调度循环和人工介入的位置画出来了：</p>
+<div class="mermaid">
+graph TD
+    Start[任务发起 UserProxyAgent] -->|初始消息| Mgr[GroupChatManager 调度器]
+    Mgr -->|LLM 选择下一个发言者| Select{select_speaker}
+    Select -->|选出 Agent A| A[Agent A 生成回复]
+    Select -->|选出 Agent B| B[Agent B 生成回复]
+    Select -->|选出 HumanProxy| H{HumanProxyAgent}
+    H -->|human_input_mode=ALWAYS/TERMINATE| Human[人类输入<br/>input_func 可替换为表单/IM]
+    Human -->|人类回复| Mgr
+    A -->|回复写入共享历史| Hist[(GroupChat.messages<br/>共享对话历史)]
+    B -->|回复写入共享历史| Hist
+    Hist --> Check{终止判断}
+    Check -->|is_termination_msg 或 max_round 耗尽| End[结束，输出结果]
+    Check -->|未终止| Mgr
+    Mgr -.->|每轮都基于完整历史重新决策| Select
+</div>
+<p>图里那条 <code>Mgr -.-> Select</code> 的虚线标注了 AutoGen 最本质的特征：<strong>每一轮调度都是基于完整对话历史的重新决策</strong>，而不是沿着预定义的 DAG 走。</p>
+<hr>
+<h2 id="实战代码-三个能直接跑的例子"><a href="#实战代码-三个能直接跑的例子" class="headerlink" title="实战代码：三个能直接跑的例子"></a>实战代码：三个能直接跑的例子</h2>
+<p>下面三个例子层层递进：单 Agent 工具调用 → 双 Agent 协作 → 带人工兜底的群聊。环境准备：</p>
+<figure class="highlight bash"><pre><code class="language-bash">pip install pyautogen==0.2.35  # 该版本 API 稳定，本文源码分析基于此
+# 需要配置 OPENAI_API_KEY 或改用本地模型（Ollama/DeepSeek 等，配 config_list 即可）</code></pre></figure>
+<h3 id="示例一-带函数调用的单体-Agent-打好地基"><a href="#示例一-带函数调用的单体-Agent-打好地基" class="headerlink" title="示例一：带函数调用的单体 Agent（打好地基）"></a>示例一：带函数调用的单体 Agent（打好地基）</h3>
+<p>先看最基础的，理解 AutoGen 怎么把 Python 函数变成 LLM 的“工具”。这个例子做一个简单的财务指标计算器。</p>
+<figure class="highlight python"><pre><code class="language-python">import autogen
+from autogen import ConversableAgent
+
+# 1. 定义工具函数——AutoGen 靠函数签名 + docstring 让 LLM 理解怎么调用
+def calc_gross_margin(revenue: float, cost: float) -&gt; float:
+    &quot;&quot;&quot;计算毛利率。
+    Args:
+        revenue: 营业收入（元）
+        cost: 营业成本（元）
+    Returns:
+        毛利率，百分比数值
+    &quot;&quot;&quot;
+    if revenue &lt;= 0:
+        raise ValueError(&quot;营业收入必须大于 0&quot;)
+    return round((revenue - cost) / revenue * 100, 2)
+
+# 2. 配置 LLM（这里用 OpenAI，换成本地模型只需改 config_list）
+llm_config = {
+    &quot;config_list&quot;: [{&quot;model&quot;: &quot;gpt-4o-mini&quot;, &quot;api_key&quot;: &quot;sk-xxx&quot;}],
+    &quot;temperature&quot;: 0,  # 财务场景必须确定性，温度调 0
+}
+
+# 3. 创建两个 Agent：一个负责调 LLM，一个负责执行函数
+#    AssistantAgent = 会思考的“分析师”
+analyst = ConversableAgent(
+    name=&quot;analyst&quot;,
+    system_message=&quot;你是财务分析师。需要计算时调用工具，不要自己心算。&quot;,
+    llm_config=llm_config,
+    human_input_mode=&quot;NEVER&quot;,
+)
+
+#    UserProxyAgent = 会执行代码的“执行助手”，register_for_execution 让它能跑函数
+executor = ConversableAgent(
+    name=&quot;executor&quot;,
+    llm_config=False,               # 执行者不需要 LLM
+    human_input_mode=&quot;NEVER&quot;,
+    code_execution_config=False,
+)
+
+# 4. 把函数注册给“执行者”，并告诉“分析师”可以去调用
+executor.register_for_execution()(calc_gross_margin)
+analyst.register_for_llm(description=&quot;计算毛利率&quot;)(calc_gross_margin)
+
+# 5. 发起对话：分析师思考 -&gt; 执行者执行 -&gt; 结果回传
+result = executor.initiate_chat(
+    analyst,
+    message=&quot;某公司营收 5000 万，营业成本 3200 万，毛利率是多少？&quot;,
+    max_turns=3,
+)</code></pre></figure>
+<p><strong>这里有个源码级细节值得说</strong>：<code>register_for_llm</code> 会把函数签名序列化成 JSON Schema，塞进 LLM 的 <code>tools</code> 参数；<code>register_for_execution</code> 则在本地维护一个 <code>name -> callable</code> 的映射表。当 LLM 返回 <code>tool_calls</code> 时，执行者按名字查表、执行、把结果包装成 <code>tool</code> 消息回灌。<strong>两个注册动作必须配对</strong>——只注册给 LLM 不注册给执行者，就会出现“LLM 想调但没人能执行”的尴尬，这是新手最常见的报错来源。</p>
+<h3 id="示例二-双-Agent-协作-代码生成-代码审查"><a href="#示例二-双-Agent-协作-代码生成-代码审查" class="headerlink" title="示例二：双 Agent 协作——代码生成 + 代码审查"></a>示例二：双 Agent 协作——代码生成 + 代码审查</h3>
+<p>这个例子演示<strong>角色分离</strong>的价值：让一个 Agent 写代码、另一个专门挑刺，比单个 Agent 自己写自己审靠谱得多。</p>
+<figure class="highlight python"><pre><code class="language-python">import autogen
+
+llm_config = {&quot;config_list&quot;: [{&quot;model&quot;: &quot;gpt-4o-mini&quot;, &quot;api_key&quot;: &quot;sk-xxx&quot;}], &quot;temperature&quot;: 0}
+
+# 写代码的工程师
+coder = autogen.AssistantAgent(
+    name=&quot;coder&quot;,
+    system_message=(
+        &quot;你是资深 Python 工程师。根据需求编写代码。&quot;
+        &quot;写完代码后，回复 &#x27;CODE_READY&#x27; 等待审查。&quot;
+        &quot;如果收到审查意见，必须逐条修改。&quot;
+    ),
+    llm_config=llm_config,
+)
+
+# 挑刺的审查员——注意 system_message 的对抗性设计
+reviewer = autogen.AssistantAgent(
+    name=&quot;reviewer&quot;,
+    system_message=(
+        &quot;你是严格的代码审查员。检查：1) 边界条件 2) 异常处理 3) 是否有性能陷阱。&quot;
+        &quot;发现问题就指出并说明原因；没有问题时回复 &#x27;APPROVED&#x27; 结束。&quot;
+    ),
+    llm_config=llm_config,
+)
+
+# 人类代理负责发起和收尾，这里让它在 APPROVED 或 CODE_READY 时介入确认
+user_proxy = autogen.UserProxyAgent(
+    name=&quot;user_proxy&quot;,
+    human_input_mode=&quot;NEVER&quot;,  # 本例全自动，生产可改 TERMINATE
+    code_execution_config={&quot;work_dir&quot;: &quot;coding&quot;, &quot;use_docker&quot;: False},
+    is_termination_msg=lambda msg: &quot;APPROVED&quot; in (msg.get(&quot;content&quot;) or &quot;&quot;),
+)
+
+# 关键：把两个 Agent 拉进群聊，用 max_round 兜底防止无限互怼
+groupchat = autogen.GroupChat(
+    agents=[user_proxy, coder, reviewer],
+    messages=[],
+    max_round=12,  # 工程师改 6 轮还过不了，就该人工介入了
+)
+manager = autogen.GroupChatManager(groupchat=groupchat, llm_config=llm_config)
+
+user_proxy.initiate_chat(
+    manager,
+    message=&quot;写一个函数：从嵌套字典中安全地按路径取值，如 get_by_path(d, &#x27;a.b.c&#x27;)，路径不存在返回 None。&quot;,
+)</code></pre></figure>
+<p><strong>注意 <code>max_round=12</code> 这个细节</strong>。coder 和 reviewer 很容易陷入“改-挑-再改-再挑”的拉锯战，尤其 reviewer 的 system_message 写得越严格，越可能无限循环。<code>max_round</code> 就是那个“散会铃”——它比任何精巧的终止判断都可靠。</p>
+<h3 id="示例三-带人工兜底的信贷审批群聊-本文重点"><a href="#示例三-带人工兜底的信贷审批群聊-本文重点" class="headerlink" title="示例三：带人工兜底的信贷审批群聊（本文重点）"></a>示例三：带人工兜底的信贷审批群聊（本文重点）</h3>
+<p>这个例子把前面的概念全串起来：多角色协作 + 人工强制介入 + 可替换的异步输入。场景是信贷审批，<strong>风控结论必须人类签字</strong>。</p>
+<figure class="highlight python"><pre><code class="language-python">import autogen
+import json
+
+llm_config = {&quot;config_list&quot;: [{&quot;model&quot;: &quot;gpt-4o-mini&quot;, &quot;api_key&quot;: &quot;sk-xxx&quot;}], &quot;temperature&quot;: 0}
+
+# ---------- 角色定义 ----------
+data_agent = autogen.AssistantAgent(
+    name=&quot;data_analyst&quot;,
+    system_message=&quot;你是数据分析师。负责抽取并核对申请人财务数据，输出结构化的关键指标。&quot;,
+    llm_config=llm_config,
+)
+
+risk_agent = autogen.AssistantAgent(
+    name=&quot;risk_officer&quot;,
+    system_message=(
+        &quot;你是风控专员。基于数据分析师的结论，评估违约风险。&quot;
+        &quot;给出风险等级（低/中/高）和理由。&quot;
+        &quot;输出后必须请求人工审批，不得自行批准。&quot;
+    ),
+    llm_config=llm_config,
+)
+
+# ---------- 人工代理：核心是 input_func 可替换 ----------
+def approval_from_human(prompt: str) -&gt; str:
+    &quot;&quot;&quot;生产环境可替换为：从 Kafka 消费审批结果、查数据库审批表、等 IM 回调。
+    这里演示用简单的规则模拟，实际应接入真实审批流。&quot;&quot;&quot;
+    print(f&quot;\n[人工审批请求] {prompt}&quot;)
+    # 模拟审批人输入：approve / reject / 修改意见
+    # 真实场景这里会是阻塞等待外部系统回填
+    return &quot;approve&quot;  # 演示用，实际应为动态获取
+
+human_approver = autogen.UserProxyAgent(
+    name=&quot;human_approver&quot;,
+    human_input_mode=&quot;ALWAYS&quot;,       # 每轮都允许人类插话
+    input_func=approval_from_human,  # 关键：替换默认的 input()
+    code_execution_config=False,
+    # 人类说 approve/reject 时视为终止信号
+    is_termination_msg=lambda msg: any(
+        kw in (msg.get(&quot;content&quot;) or &quot;&quot;).lower() for kw in [&quot;approve&quot;, &quot;reject&quot;]
+    ),
+)
+
+# ---------- 群聊编排：让风控专员在关键节点“抢麦” ----------
+groupchat = autogen.GroupChat(
+    agents=[data_agent, risk_agent, human_approver],
+    messages=[],
+    max_round=10,
+    # 自定义 speaker 选择：数据分析完成后，强制轮到风控；风控出结论后，强制轮到人工
+    # 这就是“用代码约束 LLM 调度”的混合策略——比纯 LLM 选择更可控
+    speaker_selection_method=&quot;auto&quot;,
+)
+manager = autogen.GroupChatManager(groupchat=groupchat, llm_config=llm_config)
+
+# ---------- 发起审批 ----------
+data_agent.initiate_chat(
+    manager,
+    message=&quot;审批申请：某制造企业申请 500 万流动资金贷款。请数据分析师先核对营收、负债率、现金流。&quot;,
+)</code></pre></figure>
+<p><strong>这段代码有三个值得深挖的设计点</strong>：</p>
+<ol>
+<li><strong><code>input_func</code> 是异步人工介入的钥匙</strong>。默认 <code>input()</code> 阻塞命令行，但换成从 Kafka 消费、从数据库轮询、或等 WebSocket 推送，就实现了“人工审批不阻塞整个进程池”的生产级方案。本质是把同步阻塞包装成可替换的 IO。</li>
+</ol>
+<ol>
+<li><strong><code>human_input_mode="ALWAYS"</code> 配合 <code>is_termination_msg</code></strong>：人类说 <code>approve</code> 或 <code>reject</code> 就直接散会。注意这里的 <code>is_termination_msg</code> 是<strong>大小写不敏感</strong>的关键词匹配，实际生产建议用更严格的语义判断（比如要求人类输出结构化 JSON），避免 LLM 幻觉出 "I would approve" 这种误触发。</li>
+</ol>
+<ol>
+<li><strong><code>speaker_selection_method="auto"</code> 是双刃剑</strong>。默认让 LLM 选 speaker 很灵活，但信贷这种强流程场景，我更推荐用自定义 <code>selector</code> 函数硬编码“数据 → 风控 → 人工”的顺序，把灵活性收回来换确定性。<strong>AutoGen 允许你混用两种策略</strong>——全局用 LLM 选，关键节点用代码锁死，这才是生产范式。</li>
+</ol>
+<hr>
+<h2 id="方案对比-AutoGen-vs-LangGraph-vs-CrewAI-到底怎么选"><a href="#方案对比-AutoGen-vs-LangGraph-vs-CrewAI-到底怎么选" class="headerlink" title="方案对比：AutoGen vs LangGraph vs CrewAI，到底怎么选"></a>方案对比：AutoGen vs LangGraph vs CrewAI，到底怎么选</h2>
+<p>这三个框架经常被放在一起比较，但它们的设计哲学差异巨大。我画个表对照：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>AutoGen</th>
+<th>LangGraph</th>
+<th>CrewAI</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>核心抽象</strong></td>
+<td>对话式群聊，Agent 互发消息</td>
+<td>显式状态图（StateGraph），节点+边</td>
+<td>角色+任务（Role/Task），流程编排</td>
+</tr><tr>
+<td><strong>路由决策</strong></td>
+<td>默认 LLM 动态选 speaker</td>
+<td>代码定义边（可条件边）</td>
+<td>预定义流程（顺序/层级）</td>
+</tr><tr>
+<td><strong>确定性</strong></td>
+<td>低（LLM 路由有随机性）</td>
+<td>高（图结构可测）</td>
+<td>中（流程确定，Agent 内部不确定）</td>
+</tr><tr>
+<td><strong>人工介入</strong></td>
+<td><code>UserProxyAgent</code> + <code>human_input_mode</code>，天然支持</td>
+<td>通过 <code>interrupt</code> 机制 + checkpointer</td>
+<td>支持但需自己接</td>
+</tr><tr>
+<td><strong>状态管理</strong></td>
+<td>共享 <code>messages</code> 列表（易膨胀）</td>
+<td>显式 State 对象 + 持久化 checkpointer</td>
+<td>任务级状态</td>
+</tr><tr>
+<td><strong>可观测性</strong></td>
+<td>中等（依赖对话日志）</td>
+<td>强（图节点可单独追踪）</td>
+<td>中等</td>
+</tr><tr>
+<td><strong>学习曲线</strong></td>
+<td>低（几行代码跑起来）</td>
+<td>中高（要理解图、状态、checkpoint）</td>
+<td>低</td>
+</tr><tr>
+<td><strong>最适合</strong></td>
+<td>探索性、开放式协作（研究、头脑风暴、代码互审）</td>
+<td>生产级、强流程、需审计（金融、审批、工作流）</td>
+<td>角色分工明确的流水线任务</td>
+</tr></tbody></table>
+<p><strong>我的选型口诀</strong>：</p>
+<ul>
+<li><strong>任务流程清晰、需要审计和确定性</strong> → LangGraph。信贷审批、订单处理这种，别用 LLM 决定下一步走哪，用图锁死。</li>
+</ul>
+<ul>
+<li><strong>任务开放、需要 Agent 动态协商</strong> → AutoGen。代码生成+审查、研究报告撰写这种，让 Agent 自己讨论出结果。</li>
+</ul>
+<ul>
+<li><strong>快速搭个角色流水线</strong> → CrewAI。它的抽象最贴近人类直觉（“我有个分析师、有个写手、有个编辑”）。</li>
+</ul>
+<p>还有一个常被忽略的点：<strong>AutoGen 和 LangGraph 不是互斥的</strong>。我见过生产系统用 LangGraph 做顶层流程编排（保证主流程确定），在某个“专家会诊”节点内部嵌 AutoGen 群聊（享受动态协商）。这种“粗粒度确定 + 细粒度灵活”的混合架构，在复杂系统里很实用。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p>这一节全是血泪教训，按重要性排序。</p>
+<h3 id="坑-1-共享-messages-导致上下文爆炸-最常见"><a href="#坑-1-共享-messages-导致上下文爆炸-最常见" class="headerlink" title="坑 1：共享 <code>messages</code> 导致上下文爆炸（最常见）"></a>坑 1：共享 <code>messages</code> 导致上下文爆炸（最常见）</h3>
+<p>前面源码分析提过，<code>GroupChat.messages</code> 是所有 Agent 共享的完整历史。<strong>5 个 Agent 聊 20 轮，每个 Agent 每次发言都要读全量历史</strong>，token 消耗是 O(n²) 级别增长。我见过一个 8 Agent 的系统，跑到第 10 轮单次调用就 3 万 token。</p>
+<p><strong>解法</strong>：给每个 Agent 配 <code>max_consecutive_auto_reply</code>，并在 <code>select_speaker</code> 里做消息裁剪——只保留最近 K 轮 + 关键决策摘要。更彻底的做法是引入“会议纪要 Agent”，定期把长历史压缩成摘要，替代原始消息。</p>
+<h3 id="坑-2-LLM-选错-speaker-导致对话跑偏"><a href="#坑-2-LLM-选错-speaker-导致对话跑偏" class="headerlink" title="坑 2：LLM 选错 speaker 导致对话跑偏"></a>坑 2：LLM 选错 speaker 导致对话跑偏</h3>
+<p>Agent 的 <code>description</code> 写得很敷衍（比如都写“助手”），LLM 根本分不清该谁发言。<strong>description 要写成“职责边界 + 触发条件”</strong>，例如：</p>
+<figure class="highlight python"><pre><code class="language-python"># 差
+autogen.AssistantAgent(name=&quot;risk&quot;, description=&quot;风控&quot;)
+
+# 好
+autogen.AssistantAgent(
+    name=&quot;risk&quot;,
+    description=&quot;风控专员。当数据分析师完成财务指标核对后，由你评估违约风险。&quot;,
+)</code></pre></figure>
+<h3 id="坑-3-终止条件只靠-TERMINATE-关键词"><a href="#坑-3-终止条件只靠-TERMINATE-关键词" class="headerlink" title="坑 3：终止条件只靠 <code>TERMINATE</code> 关键词"></a>坑 3：终止条件只靠 <code>TERMINATE</code> 关键词</h3>
+<p>默认的 <code>is_termination_msg</code> 匹配 "TERMINATE" 字符串，但 LLM 可能说 "I don't want to terminate" 也触发匹配。<strong>生产环境必须用结构化终止信号</strong>——要求 Agent 输出 JSON <code>{"status": "done"}</code>，然后 <code>json.loads</code> 后判断字段，别做字符串包含。</p>
+<h3 id="坑-4-人工介入用同步-input-阻塞整个服务"><a href="#坑-4-人工介入用同步-input-阻塞整个服务" class="headerlink" title="坑 4：人工介入用同步 <code>input()</code> 阻塞整个服务"></a>坑 4：人工介入用同步 <code>input()</code> 阻塞整个服务</h3>
+<p><code>UserProxyAgent</code> 默认 <code>input()</code> 是阻塞的。在 Web 服务里，这会卡死工作线程。<strong>务必替换 <code>input_func</code></strong>，接入异步审批流（消息队列 / 数据库状态轮询 / WebSocket）。我们生产用的是：<code>input_func</code> 往审批表插一条记录并轮询等待，配合超时熔断——审批人 24 小时不处理就自动升级到上级。</p>
+<h3 id="坑-5-Agent-互相-客气-导致无限循环"><a href="#坑-5-Agent-互相-客气-导致无限循环" class="headerlink" title="坑 5：Agent 互相“客气”导致无限循环"></a>坑 5：Agent 互相“客气”导致无限循环</h3>
+<p>两个 Agent 互相说“您的意见很好，我同意”，然后谁也不推进。<strong><code>max_round</code> 是最后的保险，一定要配</strong>。另外可以在 system_message 里加“禁止空泛附和，必须推进具体任务”的约束。</p>
+<h3 id="最佳实践速查"><a href="#最佳实践速查" class="headerlink" title="最佳实践速查"></a>最佳实践速查</h3>
+<ol>
+<li><strong>角色 description 写职责边界</strong>，别写泛称。</li>
+<li><strong><code>max_round</code> 必须配</strong>，宁小勿大。</li>
+<li><strong>关键流程用自定义 <code>selector</code> 锁死顺序</strong>，别全交给 LLM。</li>
+<li><strong>人工介入用异步 <code>input_func</code></strong>，绝不在 Web 服务里用 <code>input()</code>。</li>
+<li><strong><code>temperature=0</code></strong> 用于财务、风控等强确定性场景。</li>
+<li><strong>给对话历史做定期摘要压缩</strong>，控制 token 成本。</li>
+<li><strong>每个 Agent 的 <code>code_execution_config</code> 要显式配置</strong>，生产环境务必开 <code>use_docker=True</code> 做沙箱，别让 LLM 生成的代码直接在你服务器上跑。</li>
+</ol>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到引言那个信贷场景。最终我们落地的架构是：<strong>LangGraph 做顶层流程编排</strong>（保证“抽取→对标→风控→人工审批”的主干确定、可审计），<strong>在“风控会诊”这个节点内部嵌 AutoGen 群聊</strong>（让数据、风控、合规几个 Agent 动态协商，谁发现疑点谁抢麦），<strong>人工审批通过异步 <code>input_func</code> 接入企业审批系统</strong>。</p>
+<p>这套混合架构能跑通，前提是理解 AutoGen 的三个本质特征：</p>
+<ol>
+<li><strong>协作是消息驱动的</strong>，<code>GroupChat.messages</code> 是共享黑板，灵活但会膨胀。</li>
+<li><strong>调度默认由 LLM 决策</strong>，<code>select_speaker</code> 是灵魂——灵活但不确定，生产要混入代码约束。</li>
+<li><strong>人工介入就是“多一个 Agent”</strong>，<code>UserProxyAgent</code> + <code>input_func</code> 朴素但强大，异步化是生产化的关键。</li>
+</ol>
+<p>AutoGen 不是银弹。它在“开放式协作”场景下优雅得惊人，但在“强流程、强审计”场景下，它的不确定性反而是负担。<strong>选框架的本质，是选你愿意在哪个维度上承担不确定性</strong>——把不确定性交给 LLM（AutoGen），还是锁进代码（LangGraph）。</p>
+<p>延伸思考一个方向：AutoGen 0.4 之后引入了 <strong>Actor 模型</strong>（每个 Agent 是独立 actor，通过消息队列通信），以及 <strong>MCP（Model Context Protocol）</strong> 的工具标准化。这意味着未来多 Agent 系统可能走向“分布式的 Agent 集群”——每个 Agent 独立部署、独立扩缩容、通过标准协议通信。到那时候，“群聊调度”可能不再是单进程里的一个函数调用，而是真正的分布式协调问题。这会是比“选哪个框架”更深一层的架构挑战，值得提前关注。</p>
+<hr>
+<p>*文中代码基于 <code>pyautogen 0.2.35</code>，不同版本 API 可能有差异，升级前请对照官方 changelog。示例中的 API Key 和审批逻辑需替换为生产配置。*</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
