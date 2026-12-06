@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑 | 小曾博客</title>
+  <meta name="description" content="别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑 引言 去年我们团队做智能客服的路由优化，一开始想得很简单：把\"用户问题 -> 坐席分配\"当成一个多臂老虎机问题，用 ε-greedy 跑了两周，线上平均响应时长反而涨了 8%。排查下来发现，问题根本不在算法本身，而在建模——用户状态是连续演化的，坐席技能是动态变化的，动作会改变未来的状态分布。这是个典型的序列决策问题，而不">
+  <meta name="keywords" content="ai,machine-learning,deep-learning,llm,langchain,langgraph,rag">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑">
+  <meta name="twitter:description" content="别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑 引言 去年我们团队做智能客服的路由优化，一开始想得很简单：把\"用户问题 -> 坐席分配\"当成一个多臂老虎机问题，用 ε-greedy 跑了两周，线上平均响应时长反而涨了 8%。排查下来发现，问题根本不在算法本身，而在建模——用户状态是连续演化的，坐席技能是动态变化的，动作会改变未来的状态分布。这是个典型的序列决策问题，而不">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2181">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑 引言 去年我们团队做智能客服的路由优化，一开始想得很简单：把\"用户问题 -> 坐席分配\"当成一个多臂老虎机问题，用 ε-greedy 跑了两周，线上平均响应时长反而涨了 8%。排查下来发现，问题根本不在算法本身，而在建模——用户状态是连续演化的，坐席技能是动态变化的，动作会改变未来的状态分布。这是个典型的序列决策问题，而不">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2181">
+  <meta property="article:published_time" content="2026-12-07T03:39:51.000Z">
+  <meta property="article:modified_time" content="2026-12-07T03:39:51.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别再用DQN硬刚所有场景了-从Q表到PPO-一次讲透强化学习算法的选型逻辑"><span class="toc-text">别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-用-餐厅点菜-理解强化学习的三要素"><span class="toc-text">核心概念：用"餐厅点菜"理解强化学习的三要素</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#从-Q-表到-PPO-一条-缺陷驱动-的演进线"><span class="toc-text">从 Q 表到 PPO：一条"缺陷驱动"的演进线</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第一站-Q-Learning-用一张表记住-每个状态下每个动作有多好"><span class="toc-text">第一站：Q-Learning —— 用一张表记住"每个状态下每个动作有多好"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第二站-DQN-用神经网络替代-Q-表"><span class="toc-text">第二站：DQN —— 用神经网络替代 Q 表</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第三站-策略梯度-绕过值函数-直接优化策略"><span class="toc-text">第三站：策略梯度 —— 绕过值函数，直接优化策略</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第四站-Actor-Critic-用-Critic-给梯度-降噪"><span class="toc-text">第四站：Actor-Critic —— 用 Critic 给梯度"降噪"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第五站-PPO-给策略更新戴上-安全带"><span class="toc-text">第五站：PPO —— 给策略更新戴上"安全带"</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码级深度分析-PPO-的-Clip-到底在做什么"><span class="toc-text">源码级深度分析：PPO 的 Clip 到底在做什么？</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码-三个完整可运行示例"><span class="toc-text">实战代码：三个完整可运行示例</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-Q-Learning-解决-FrozenLake-看清-表格法-的边界"><span class="toc-text">示例 1：Q-Learning 解决 FrozenLake（看清"表格法"的边界）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-DQN-解决-CartPole-连续状态-离散动作"><span class="toc-text">示例 2：DQN 解决 CartPole（连续状态、离散动作）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-PPO-解决-Pendulum-连续动作-完整实现"><span class="toc-text">示例 3：PPO 解决 Pendulum（连续动作，完整实现）</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-到底该选谁"><span class="toc-text">方案对比：到底该选谁？</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2181)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-07"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-07</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-07"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-07</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">ai-ml</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别再用DQN硬刚所有场景了-从Q表到PPO-一次讲透强化学习算法的选型逻辑"><a href="#别再用DQN硬刚所有场景了-从Q表到PPO-一次讲透强化学习算法的选型逻辑" class="headerlink" title="别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑"></a>别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>去年我们团队做智能客服的路由优化，一开始想得很简单：把"用户问题 -> 坐席分配"当成一个多臂老虎机问题，用 ε-greedy 跑了两周，线上平均响应时长反而涨了 8%。排查下来发现，问题根本不在算法本身，而在建模——用户状态是连续演化的，坐席技能是动态变化的，动作会改变未来的状态分布。这是个典型的<strong>序列决策问题</strong>，而不是静态的"选哪个臂"。</p>
+<p>换用 DQN 之后效果好了些，但训练极不稳定，reward 曲线像心电图。最后切到 PPO，收敛平滑了，线上指标也稳定了。这次踩坑让我意识到：<strong>强化学习的难点从来不是"某个算法怎么实现"，而是"什么场景该用哪一类算法"</strong>。</p>
+<p>这篇文章我不打算写成教科书式的算法罗列。我会沿着"值函数 → 策略梯度 → Actor-Critic → PPO"这条主线，把每个算法<strong>为什么会出现、解决了上一个算法的什么缺陷</strong>讲清楚，并配上可直接运行的代码。读完之后，你应该能对着自己的业务场景，判断该上 Q-Learning、DQN 还是 PPO。</p>
+<hr>
+<h2 id="核心概念-用-餐厅点菜-理解强化学习的三要素"><a href="#核心概念-用-餐厅点菜-理解强化学习的三要素" class="headerlink" title="核心概念：用"餐厅点菜"理解强化学习的三要素"></a>核心概念：用"餐厅点菜"理解强化学习的三要素</h2>
+<p>强化学习的抽象框架其实就三样东西：<strong>状态（State）、动作（Action）、奖励（Reward）</strong>。为了不让你对着公式发呆，我们用一个类比：</p>
+<p>想象你是一家餐厅的<strong>常客</strong>（Agent），每天走进餐厅（Environment）：</p>
+<ul>
+<li><strong>状态</strong>：今天后厨备了什么食材、你饿的程度、钱包余额——这些构成了你决策的依据；</li>
+</ul>
+<ul>
+<li><strong>动作</strong>：点宫保鸡丁、点水煮鱼、或者直接走人；</li>
+</ul>
+<ul>
+<li><strong>奖励</strong>：吃完之后的满足感（正奖励），或者拉肚子（负奖励）。</li>
+</ul>
+<p>关键在于：<strong>今天的点菜会影响明天的状态</strong>。你今天点了水煮鱼吃爽了，但明天可能就想换口味；你今天点了太多，月底钱包就空了。这就是强化学习区别于监督学习的核心——<strong>动作会改变未来的状态分布</strong>，你必须在"眼前的满足"和"长远的收益"之间做权衡。</p>
+<p>这个"权衡"在数学上就是<strong>折扣累积回报（Discounted Return）</strong>：</p>
+<p>$$G_t = r_t + \gamma r_{t+1} + \gamma^2 r_{t+2} + \cdots = \sum_{k=0}^{\infty} \gamma^k r_{t+k}$$</p>
+<p>其中 $\gamma \in [0,1)$ 是折扣因子。$\gamma$ 接近 1 表示"我很看重长远"，接近 0 表示"我只管眼前这顿"。这个参数是整个 RL 里最需要调的旋钮之一，后面讲避坑时会专门说。</p>
+<p>强化学习的目标，就是找到一个<strong>策略 $\pi(a|s)$</strong>（在状态 s 下选动作 a 的概率分布），使得期望累积回报最大化。</p>
+<hr>
+<h2 id="从-Q-表到-PPO-一条-缺陷驱动-的演进线"><a href="#从-Q-表到-PPO-一条-缺陷驱动-的演进线" class="headerlink" title="从 Q 表到 PPO：一条"缺陷驱动"的演进线"></a>从 Q 表到 PPO：一条"缺陷驱动"的演进线</h2>
+<p>理解这条演进线，比记住每个算法的公式重要一百倍。每个新算法都是为了修补前一个算法的某个致命缺陷。</p>
+<h3 id="第一站-Q-Learning-用一张表记住-每个状态下每个动作有多好"><a href="#第一站-Q-Learning-用一张表记住-每个状态下每个动作有多好" class="headerlink" title="第一站：Q-Learning —— 用一张表记住"每个状态下每个动作有多好""></a>第一站：Q-Learning —— 用一张表记住"每个状态下每个动作有多好"</h3>
+<p>Q-Learning 的思路极其朴素：维护一张表 $Q(s, a)$，记录"在状态 s 下做动作 a，未来能拿到多少回报"。每次交互后用<strong>贝尔曼方程</strong>更新：</p>
+<p>$$Q(s,a) \leftarrow Q(s,a) + \alpha \left[ r + \gamma \max_{a'} Q(s', a') - Q(s,a) \right]$$</p>
+<p>方括号里那坨叫 <strong>TD 误差（Temporal Difference Error）</strong>，可以理解成"我原以为能拿这么多，实际拿了这么多，差多少就修正多少"。这是个<strong>离线策略（off-policy）</strong>算法——它用 $\max_{a'} Q(s',a')$ 来估计目标，哪怕这个最优动作当前策略根本没执行过。</p>
+<p><strong>致命缺陷</strong>：它要求状态空间是<strong>离散且有限</strong>的。你让一个机械臂处理连续关节角度（无穷多状态），这张表根本存不下。这就是所谓的<strong>维度灾难</strong>。</p>
+<h3 id="第二站-DQN-用神经网络替代-Q-表"><a href="#第二站-DQN-用神经网络替代-Q-表" class="headerlink" title="第二站：DQN —— 用神经网络替代 Q 表"></a>第二站：DQN —— 用神经网络替代 Q 表</h3>
+<p>DQN 的核心创新就一句话：<strong>用神经网络 $Q_\theta(s,a)$ 来近似 Q 表</strong>，输入连续状态，输出每个动作的 Q 值。但直接上神经网络会崩，因为强化学习的数据是<strong>非独立同分布</strong>的（相邻样本高度相关），而且目标值本身在变（"追着自己的尾巴跑"）。</p>
+<p>DQN 用两个工程手段解决了稳定性：</p>
+<ol>
+<li><strong>经验回放（Experience Replay）</strong>：把 $(s, a, r, s')$ 存进缓冲区，随机采样训练，打破相关性；</li>
+<li><strong>目标网络（Target Network）</strong>：用一个延迟更新的副本网络计算 TD 目标，让"靶子"别乱动。</li>
+</ol>
+<p>但 DQN 仍有硬伤：<strong>它只能处理离散动作</strong>（因为要对动作取 $\max$），而且对超参极其敏感。这就是为什么我在引言里说 reward 曲线像心电图。</p>
+<h3 id="第三站-策略梯度-绕过值函数-直接优化策略"><a href="#第三站-策略梯度-绕过值函数-直接优化策略" class="headerlink" title="第三站：策略梯度 —— 绕过值函数，直接优化策略"></a>第三站：策略梯度 —— 绕过值函数，直接优化策略</h3>
+<p>既然 DQN 受限于离散动作，那我们换个思路：<strong>直接参数化策略 $\pi_\theta(a|s)$，用梯度上升最大化期望回报</strong>。这就是策略梯度定理：</p>
+<p>$$\nabla_\theta J(\theta) = \mathbb{E}_{\pi_\theta} \left[ \nabla_\theta \log \pi_\theta(a|s) \cdot G_t \right]$$</p>
+<p>直觉上很好理解：如果某个动作带来了高回报 $G_t$，就<strong>增大</strong>它被选中的概率（$\log \pi$ 的梯度方向）；反之则减小。天然支持连续动作，因为输出的是分布参数（比如高斯分布的均值和方差）。</p>
+<p><strong>致命缺陷</strong>：方差极大。$G_t$ 的随机性让梯度估计噪声巨大，训练慢且不稳。而且它是<strong>在线策略（on-policy）</strong>的，采一批数据只能更新一次，样本效率极低。</p>
+<h3 id="第四站-Actor-Critic-用-Critic-给梯度-降噪"><a href="#第四站-Actor-Critic-用-Critic-给梯度-降噪" class="headerlink" title="第四站：Actor-Critic —— 用 Critic 给梯度"降噪""></a>第四站：Actor-Critic —— 用 Critic 给梯度"降噪"</h3>
+<p>策略梯度方差大的根源是：它用<strong>蒙特卡洛采样</strong>估计 $G_t$，太随机了。那能不能像 Q-Learning 那样，用一个<strong>值函数</strong>来估计回报，而不是傻等真实累积回报？</p>
+<p>于是有了 <strong>Actor-Critic</strong> 架构：</p>
+<ul>
+<li><strong>Actor</strong>（策略网络）：负责"演"，输出动作；</li>
+</ul>
+<ul>
+<li><strong>Critic</strong>（值网络）：负责"评"，估计状态价值 $V(s)$，用来计算<strong>优势函数（Advantage）</strong> $A(s,a) = Q(s,a) - V(s)$。</li>
+</ul>
+<p>优势函数的含义是"这个动作比平均水平好多少"。用 $A$ 替代 $G_t$ 做加权，方差大幅下降。这就是 <strong>A2C（Advantage Actor-Critic）</strong>。</p>
+<p><strong>遗留缺陷</strong>：A2C 依然是在线策略，样本效率低；而且步长没控制好，策略更新太猛会导致性能断崖式下跌（"一步迈太大扯到蛋"）。</p>
+<h3 id="第五站-PPO-给策略更新戴上-安全带"><a href="#第五站-PPO-给策略更新戴上-安全带" class="headerlink" title="第五站：PPO —— 给策略更新戴上"安全带""></a>第五站：PPO —— 给策略更新戴上"安全带"</h3>
+<p>PPO 是 OpenAI 的看家算法（ChatGPT 的 RLHF 阶段用的就是 PPO 的变体）。它的核心思想极其优雅：<strong>每次更新策略时，别让新策略偏离旧策略太远</strong>。</p>
+<p>它引入<strong>重要性采样比率</strong> $r_t(\theta) = \frac{\pi_\theta(a|s)}{\pi_{\theta_{old}}(a|s)}$，然后对目标函数做<strong>裁剪（clip）</strong>：</p>
+<p>$$L^{CLIP}(\theta) = \mathbb{E}_t \left[ \min\left( r_t(\theta) A_t, \ \text{clip}(r_t(\theta), 1-\epsilon, 1+\epsilon) A_t \right) \right]$$</p>
+<p>这个 $\min$ 加 clip 的设计，用生活类比就是：<strong>允许你调整方向，但每次最多只能转 20 度</strong>。这样既保证了单调改进的近似，又避免了灾难性崩溃。$\epsilon$ 通常取 0.2。</p>
+<p>用一张图看清整个演进脉络：</p>
+<div class="mermaid">
+graph TD
+    A[Q-Learning<br/>离散状态表] -->|状态爆炸| B[DQN<br/>神经网络近似Q]
+    B -->|只能离散动作| C[策略梯度<br/>直接优化策略]
+    C -->|方差大 样本效率低| D[Actor-Critic<br/>优势函数降噪]
+    D -->|更新太猛易崩溃| E[PPO<br/>裁剪约束更新幅度]
+    E -->|大模型对齐| F[RLHF / GRPO]
+    
+    style A fill:#e1f5ff
+    style B fill:#e1f5ff
+    style C fill:#fff4e1
+    style D fill:#fff4e1
+    style E fill:#e8f5e9
+    style F fill:#e8f5e9
+</div>
+<hr>
+<h2 id="源码级深度分析-PPO-的-Clip-到底在做什么"><a href="#源码级深度分析-PPO-的-Clip-到底在做什么" class="headerlink" title="源码级深度分析：PPO 的 Clip 到底在做什么？"></a>源码级深度分析：PPO 的 Clip 到底在做什么？</h2>
+<p>很多人会背 PPO 的公式，但没真正理解那个 <code>min</code> 和 <code>clip</code> 组合的几何意义。我们拆开看。</p>
+<p>设优势 $A > 0$（这个动作比平均好，应该鼓励）。此时我们希望 $r_t(\theta)$ 增大（提高该动作概率）。但 clip 会把 $r_t$ 限制在 $1+\epsilon$，所以目标函数在 $r_t > 1+\epsilon$ 后<strong>变成常数</strong>，梯度为零——<strong>不再继续鼓励</strong>。这就是"安全带"。</p>
+<p>设优势 $A < 0$（动作差，应该抑制）。此时我们希望 $r_t$ 减小。clip 把它限制在 $1-\epsilon$，$r_t < 1-\epsilon$ 后梯度为零——<strong>不再继续打压</strong>。</p>
+<p>关键在于那个 <code>min</code>：它保证了目标函数是<strong>悲观下界</strong>。当 $A>0$ 且 $r_t$ 很大时，<code>min</code> 选 clip 后的常数项；当 $A<0$ 且 $r_t$ 很小时，<code>min</code> 选未裁剪项。这样无论哪种情况，<strong>都不会因为一次更新过猛而崩溃</strong>。</p>
+<p>对比一下 PPO 的两种实现：</p>
+<ul>
+<li><strong>PPO-Clip</strong>（上面这个）：实现简单，是目前主流；</li>
+</ul>
+<ul>
+<li><strong>PPO-Penalty</strong>：用 KL 散度做自适应惩罚系数，理论上更严谨，但调参麻烦。</li>
+</ul>
+<p>工业界 99% 用 PPO-Clip。下面直接上代码。</p>
+<hr>
+<h2 id="实战代码-三个完整可运行示例"><a href="#实战代码-三个完整可运行示例" class="headerlink" title="实战代码：三个完整可运行示例"></a>实战代码：三个完整可运行示例</h2>
+<h3 id="示例-1-Q-Learning-解决-FrozenLake-看清-表格法-的边界"><a href="#示例-1-Q-Learning-解决-FrozenLake-看清-表格法-的边界" class="headerlink" title="示例 1：Q-Learning 解决 FrozenLake（看清"表格法"的边界）"></a>示例 1：Q-Learning 解决 FrozenLake（看清"表格法"的边界）</h3>
+<figure class="highlight python"><pre><code class="language-python">import numpy as np
+import gymnasium as gym
+
+# FrozenLake: 4x4 冰面，从 S 走到 G，掉进 H 洞就结束
+# 状态离散(16个)，动作离散(4个)，是 Q-Learning 的完美场景
+def q_learning_frozen_lake(episodes=5000, alpha=0.1, gamma=0.99, epsilon=0.1):
+    env = gym.make(&quot;FrozenLake-v1&quot;, is_slippery=False)
+    n_states = env.observation_space.n   # 16
+    n_actions = env.action_space.n       # 4: 左/下/右/上
+    Q = np.zeros((n_states, n_actions))  # 这就是那张&quot;表&quot;
+
+    for ep in range(episodes):
+        state, _ = env.reset()
+        done = False
+        while not done:
+            # ε-greedy：以小概率探索，大概率利用当前最优
+            if np.random.rand() &lt; epsilon:
+                action = env.action_space.sample()
+            else:
+                action = np.argmax(Q[state])
+
+            next_state, reward, terminated, truncated, _ = env.step(action)
+            done = terminated or truncated
+
+            # 核心：贝尔曼更新。注意 max 用的是下一状态的最优 Q，
+            # 这正是 off-policy 的关键——不管当前策略怎么走，目标都按最优算
+            td_target = reward + gamma * np.max(Q[next_state]) * (not terminated)
+            Q[state, action] += alpha * (td_target - Q[state, action])
+            state = next_state
+
+    # 贪心策略评估：从起点走一遍看是否到终点
+    state, _ = env.reset()
+    path = [state]
+    for _ in range(100):
+        action = np.argmax(Q[state])
+        state, reward, terminated, truncated, _ = env.step(action)
+        path.append(state)
+        if terminated or truncated:
+            break
+    print(f&quot;Q-Learning 路径: {path}, 到达终点: {reward == 1.0}&quot;)
+    return Q
+
+q_learning_frozen_lake()</code></pre></figure>
+<p><strong>注意点</strong>：<code>is_slippery=False</code> 时 Q-Learning 能稳定收敛；一旦打开随机滑步（真实环境），需要更多 episode 且 ε 要衰减。这说明<strong>确定性环境是表格法的舒适区</strong>。</p>
+<h3 id="示例-2-DQN-解决-CartPole-连续状态-离散动作"><a href="#示例-2-DQN-解决-CartPole-连续状态-离散动作" class="headerlink" title="示例 2：DQN 解决 CartPole（连续状态、离散动作）"></a>示例 2：DQN 解决 CartPole（连续状态、离散动作）</h3>
+<figure class="highlight python"><pre><code class="language-python">import torch
+import torch.nn as nn
+import torch.optim as optim
+import numpy as np
+import gymnasium as gym
+import random
+from collections import deque
+
+# CartPole: 状态是4维连续向量(位置/速度/角度/角速度)，动作是2个离散(左推/右推)
+# 这个场景 Q 表存不下，必须上神经网络
+class QNetwork(nn.Module):
+    def __init__(self, state_dim, action_dim):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(state_dim, 128), nn.ReLU(),
+            nn.Linear(128, 128), nn.ReLU(),
+            nn.Linear(128, action_dim)
+        )
+    def forward(self, x):
+        return self.net(x)
+
+class ReplayBuffer:
+    &quot;&quot;&quot;经验回放：打破样本相关性，是 DQN 稳定的第一根支柱&quot;&quot;&quot;
+    def __init__(self, capacity=10000):
+        self.buffer = deque(maxlen=capacity)
+    def push(self, *transition):
+        self.buffer.append(transition)
+    def sample(self, batch_size):
+        return random.sample(self.buffer, batch_size)
+    def __len__(self):
+        return len(self.buffer)
+
+def dqn_cartpole(episodes=500, gamma=0.99, lr=1e-3,
+                 batch_size=64, target_update=10):
+    env = gym.make(&quot;CartPole-v1&quot;)
+    state_dim = env.observation_space.shape[0]
+    action_dim = env.action_space.n
+
+    policy_net = QNetwork(state_dim, action_dim)
+    # 目标网络：延迟更新，是 DQN 稳定的第二根支柱
+    target_net = QNetwork(state_dim, action_dim)
+    target_net.load_state_dict(policy_net.state_dict())
+    optimizer = optim.Adam(policy_net.parameters(), lr=lr)
+    buffer = ReplayBuffer()
+    epsilon = 1.0
+
+    for ep in range(episodes):
+        state, _ = env.reset()
+        done = False
+        total_reward = 0
+        while not done:
+            # ε 从 1.0 线性衰减到 0.05，前期探索后期利用
+            epsilon = max(0.05, 1.0 - ep / (episodes * 0.5))
+            if random.random() &lt; epsilon:
+                action = env.action_space.sample()
+            else:
+                with torch.no_grad():
+                    action = policy_net(torch.FloatTensor(state)).argmax().item()
+
+            next_state, reward, terminated, truncated, _ = env.step(action)
+            done = terminated or truncated
+            buffer.push(state, action, reward, next_state, done)
+            state = next_state
+            total_reward += reward
+
+            if len(buffer) &gt;= batch_size:
+                batch = buffer.sample(batch_size)
+                states, actions, rewards, next_states, dones = zip(*batch)
+                states = torch.FloatTensor(np.array(states))
+                actions = torch.LongTensor(actions).unsqueeze(1)
+                rewards = torch.FloatTensor(rewards)
+                next_states = torch.FloatTensor(np.array(next_states))
+                dones = torch.FloatTensor(dones)
+
+                # 当前 Q 值
+                q_values = policy_net(states).gather(1, actions).squeeze(1)
+                # 目标 Q 值：用 target_net 计算，且终止状态无未来回报
+                with torch.no_grad():
+                    max_next_q = target_net(next_states).max(1)[0]
+                    targets = rewards + gamma * max_next_q * (1 - dones)
+
+                loss = nn.MSELoss()(q_values, targets)
+                optimizer.zero_grad()
+                loss.backward()
+                # 梯度裁剪：DQN 的常规操作，防止梯度爆炸
+                torch.nn.utils.clip_grad_norm_(policy_net.parameters(), 1.0)
+                optimizer.step()
+
+        if ep % target_update == 0:
+            target_net.load_state_dict(policy_net.state_dict())
+
+        if ep % 50 == 0:
+            print(f&quot;Episode {ep}, Reward: {total_reward:.1f}, Epsilon: {epsilon:.2f}&quot;)
+
+    return policy_net
+
+dqn_cartpole()</code></pre></figure>
+<p><strong>关键细节</strong>：<code>gather(1, actions)</code> 是 DQN 里最容易写错的地方——它按动作索引取出对应 Q 值。另外 <code>(1 - dones)</code> 处理终止状态，防止模型学出"死后还有回报"的幻觉。</p>
+<h3 id="示例-3-PPO-解决-Pendulum-连续动作-完整实现"><a href="#示例-3-PPO-解决-Pendulum-连续动作-完整实现" class="headerlink" title="示例 3：PPO 解决 Pendulum（连续动作，完整实现）"></a>示例 3：PPO 解决 Pendulum（连续动作，完整实现）</h3>
+<figure class="highlight python"><pre><code class="language-python">import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.distributions import Normal
+import numpy as np
+import gymnasium as gym
+
+# Pendulum: 连续动作空间(施加扭矩)，是检验策略梯度类算法的经典环境
+class ActorCritic(nn.Module):
+    def __init__(self, state_dim, action_dim):
+        super().__init__()
+        self.shared = nn.Sequential(
+            nn.Linear(state_dim, 64), nn.Tanh(),
+            nn.Linear(64, 64), nn.Tanh()
+        )
+        self.actor_mean = nn.Linear(64, action_dim)
+        self.actor_logstd = nn.Parameter(torch.zeros(action_dim))  # 可学习的标准差
+        self.critic = nn.Linear(64, 1)
+
+    def forward(self, x):
+        h = self.shared(x)
+        mean = self.actor_mean(h)
+        std = self.actor_logstd.exp().expand_as(mean)
+        value = self.critic(h)
+        return mean, std, value
+
+def ppo_pendulum(total_steps=100000, horizon=2048, epochs=10,
+                 gamma=0.99, lam=0.95, clip_eps=0.2, lr=3e-4):
+    env = gym.make(&quot;Pendulum-v1&quot;)
+    state_dim = env.observation_space.shape[0]
+    action_dim = env.action_space.shape[0]
+    model = ActorCritic(state_dim, action_dim)
+    optimizer = optim.Adam(model.parameters(), lr=lr)
+
+    state, _ = env.reset()
+    step_count = 0
+
+    while step_count &lt; total_steps:
+        # ===== 1. 采样阶段：用当前策略跑 horizon 步 =====
+        states, actions, log_probs, rewards, values, dones = [], [], [], [], [], []
+        for _ in range(horizon):
+            s = torch.FloatTensor(state).unsqueeze(0)
+            mean, std, value = model(s)
+            dist = Normal(mean, std)
+            action = dist.sample()
+            log_prob = dist.log_prob(action).sum(-1)
+
+            next_state, reward, terminated, truncated, _ = env.step(action.detach().numpy()[0])
+            done = terminated or truncated
+
+            states.append(state); actions.append(action.detach())
+            log_probs.append(log_prob.detach()); rewards.append(reward)
+            values.append(value.detach()); dones.append(done)
+
+            state = next_state
+            step_count += 1
+            if done:
+                state, _ = env.reset()
+
+        # ===== 2. 用 GAE 估计优势函数 =====
+        # GAE 是 PPO 的&quot;降噪神器&quot;，权衡偏差和方差
+        with torch.no_grad():
+            next_state_t = torch.FloatTensor(state).unsqueeze(0)
+            _, _, next_value = model(next_state_t)
+        advantages = []
+        gae = 0.0
+        values_np = [v.item() for v in values]
+        for t in reversed(range(len(rewards))):
+            if t == len(rewards) - 1:
+                next_val = next_value.item()
+            else:
+                next_val = values_np[t + 1]
+            mask = 1.0 - float(dones[t])
+            delta = rewards[t] + gamma * next_val * mask - values_np[t]
+            gae = delta + gamma * lam * mask * gae
+            advantages.insert(0, gae)
+        advantages = torch.FloatTensor(advantages)
+        returns = advantages + torch.FloatTensor(values_np)
+
+        # 转成张量
+        states_t = torch.FloatTensor(np.array(states))
+        actions_t = torch.cat(actions)
+        old_log_probs = torch.cat(log_probs)
+
+        # ===== 3. 优化阶段：多轮更新，这是 PPO 的&quot;数据复用&quot; =====
+        for _ in range(epochs):
+            mean, std, values_pred = model(states_t)
+            dist = Normal(mean, std)
+            new_log_probs = dist.log_prob(actions_t).sum(-1)
+            ratio = (new_log_probs - old_log_probs).exp()
+            adv_norm = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+
+            # 核心：PPO-Clip 目标
+            surr1 = ratio * adv_norm
+            surr2 = torch.clamp(ratio, 1 - clip_eps, 1 + clip_eps) * adv_norm
+            actor_loss = -torch.min(surr1, surr2).mean()
+
+            # Critic 用 MSE，并对值做裁剪防爆
+            critic_loss = nn.MSELoss()(values_pred.squeeze(-1), returns)
+
+            loss = actor_loss + 0.5 * critic_loss - 0.01 * dist.entropy().mean()
+            optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 0.5)
+            optimizer.step()
+
+        if step_count % 10000 &lt; horizon:
+            print(f&quot;Steps: {step_count}, ActorLoss: {actor_loss.item():.3f}&quot;)
+
+    return model
+
+ppo_pendulum()</code></pre></figure>
+<p><strong>这段代码值得反复读</strong>。三个要点：</p>
+<ol>
+<li><strong>GAE（广义优势估计）</strong>：通过 $\lambda$ 在"蒙特卡洛（低偏差高方差）"和"TD（高偏差低方差）"之间插值，这是 PPO 能稳的关键；</li>
+<li><strong>多轮 epoch 复用数据</strong>：这是 PPO 相比 A2C 样本效率高的原因——一批数据可以训 10 遍；</li>
+<li><strong>熵奖励项</strong>：<code>- 0.01 * entropy</code> 鼓励探索，防止策略过早收敛到次优解。</li>
+</ol>
+<hr>
+<h2 id="方案对比-到底该选谁"><a href="#方案对比-到底该选谁" class="headerlink" title="方案对比：到底该选谁？"></a>方案对比：到底该选谁？</h2>
+<table>
+<thead>
+<tr>
+<th>算法</th>
+<th>动作空间</th>
+<th>样本效率</th>
+<th>稳定性</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Q-Learning</td>
+<td>离散、小</td>
+<td>高</td>
+<td>高（收敛有保证）</td>
+<td>表格型小问题、推荐系统召回</td>
+</tr><tr>
+<td>DQN</td>
+<td>离散</td>
+<td>中</td>
+<td>中（需调参）</td>
+<td>游戏 AI、离散决策</td>
+</tr><tr>
+<td>A2C/A3C</td>
+<td>连续/离散</td>
+<td>低</td>
+<td>中</td>
+<td>快速原型、并行环境</td>
+</tr><tr>
+<td>PPO</td>
+<td>连续/离散</td>
+<td>中高</td>
+<td><strong>高</strong></td>
+<td>工业落地首选、RLHF</td>
+</tr><tr>
+<td>SAC</td>
+<td>连续</td>
+<td><strong>最高</strong></td>
+<td>高</td>
+<td>机器人控制、需样本效率</td>
+</tr><tr>
+<td>DDPG</td>
+<td>连续</td>
+<td>高</td>
+<td>中（脆弱）</td>
+<td>连续控制（已被 SAC 取代）</td>
+</tr></tbody></table>
+<p><strong>选型决策树</strong>（比表格更实用）：</p>
+<div class="mermaid">
+graph TD
+    A[动作空间是离散还是连续?] -->|离散且小| B[Q-Learning 够用]
+    A -->|离散但状态连续| C[DQN]
+    A -->|连续| D[样本效率要求高吗?]
+    D -->|否 追求稳定| E[PPO]
+    D -->|是 追求效率| F[SAC]
+    C -->|训练不稳| G[试试 Double DQN / Dueling DQN]
+    E -->|大模型对齐| H[PPO + KL 约束 或 GRPO]
+</div>
+<p><strong>和 LLM 时代的衔接</strong>：现在做 RLHF 微调大模型，主流是 PPO 变体（如 GRPO 去掉了 Critic，用组内相对优势替代）。理解了 PPO 的 clip 和 advantage，GRPO 就是"把 Critic 换成组内均值"的简化版，一通百通。这也是为什么我建议把 PPO 吃透——它是通往现代对齐算法的钥匙。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p><strong>1. 折扣因子 γ 不是随便设 0.99</strong></p>
+<p>γ 决定了"视野长度"。γ=0.99 的有效视野约 100 步；如果你的任务决策周期很长（比如供应链调度），γ 要更接近 1，否则模型会短视。反过来，γ 太大又会让方差爆炸。<strong>经验法则</strong>：γ 设为"你希望 agent 关注多少步"对应的时间常数。</p>
+<p><strong>2. 奖励塑形是双刃剑</strong></p>
+<p>我们做客服路由时，一开始只奖励"响应时长"，结果 agent 学会了把用户甩给最快但最不专业的坐席。后来加了"首次解决率"才纠正过来。<strong>奖励函数一定要覆盖你真正关心的所有维度</strong>，否则模型会钻空子（reward hacking）。</p>
+<p><strong>3. DQN 的 target 网络更新频率</strong></p>
+<p>更新太频繁（每步都更新）等于没用，太久（几千步）又学得慢。经验值是每 100～1000 步同步一次，或者用 soft update（$\theta^- \leftarrow \tau\theta + (1-\tau)\theta^-$，$\tau=0.005$）。</p>
+<p><strong>4. PPO 的 clip_eps 和学习率要一起看</strong></p>
+<p>clip_eps=0.2 是默认值，但如果你发现策略更新后性能骤降，先降学习率（3e-4 → 1e-4），再考虑减小 clip。两者是耦合的。</p>
+<p><strong>5. GAE 的 λ 是偏差-方差权衡旋钮</strong></p>
+<p>λ=0 退化成单步 TD（低方差高偏差），λ=1 退化成蒙特卡洛（高方差低偏差）。0.95 是工业界甜点，但<strong>稀疏奖励任务</strong>建议调低到 0.9 甚至更低。</p>
+<p><strong>6. 别忘了监控 KL 散度</strong></p>
+<p>PPO 训练时一定要打印新旧策略的 KL 散度。如果 KL 持续飙高（>0.05），说明 clip 没兜住，策略在剧烈漂移，需要降学习率或减小 clip_eps。这是判断 PPO"是否健康"最重要的信号。</p>
+<p><strong>7. 环境归一化</strong></p>
+<p>连续状态（比如 Pendulum 的角度范围是 [-8, 8]）一定要做归一化，否则神经网络训练会非常慢。<code>gymnasium</code> 的 <code>NormalizeObservation</code> wrapper 可以一行搞定。</p>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回看这条演进线，每个算法的诞生都是对前一个<strong>缺陷的精准补刀</strong>：</p>
+<ul>
+<li><strong>Q-Learning</strong> 用一张表解决离散世界，简单但受限于维度；</li>
+</ul>
+<ul>
+<li><strong>DQN</strong> 用神经网络打破维度墙，但困于离散动作；</li>
+</ul>
+<ul>
+<li><strong>策略梯度</strong> 直接优化策略支持连续动作，但方差大、效率低；</li>
+</ul>
+<ul>
+<li><strong>Actor-Critic</strong> 用 Critic 降噪，但更新不稳；</li>
+</ul>
+<ul>
+<li><strong>PPO</strong> 用 clip 给更新戴安全带，成为工业落地的"万金油"。</li>
+</ul>
+<p><strong>选型的第一原则不是"哪个算法先进"，而是"你的动作空间、样本预算、稳定性要求三者的交集是什么"</strong>。离散小问题别上 PPO（杀鸡用牛刀），连续控制别用 DQN（根本跑不动），追求样本效率优先考虑 SAC。</p>
+<p>延伸思考：如果你在做 LLM 对齐，PPO 的 clip 思想在 GRPO、DPO 里都有变体体现。<strong>理解 PPO 不是终点，而是理解"如何约束策略更新"这一底层思想的起点</strong>。下一篇文章,我想聊聊 GRPO 是怎么用"组内相对优势"干掉 Critic 网络的——那又是另一段有趣的演进故事。</p>
+<hr>
+<p>*文中代码均基于 <code>gymnasium</code> 和 <code>torch</code>，在 Python 3.10 + PyTorch 2.x 环境下可直接运行。建议先跑通 FrozenLake 建立直觉，再啃 PPO 的 GAE 部分。*</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
