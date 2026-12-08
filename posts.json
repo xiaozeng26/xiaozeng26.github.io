@@ -1,5 +1,23 @@
 [
  {
+  "title": "别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱",
+  "url": "/2026/12/09/%E5%88%AB%E5%86%8D%E6%8A%8A%20limit%20%E5%BD%93%E4%BF%9D%E9%99%A9%E4%B8%9D%EF%BC%9A%E4%BB%8E%20kubelet%20%E6%BA%90%E7%A0%81%E7%9C%8B%20request-limit%20%E7%9A%84%E7%9C%9F%E5%AE%9E%E8%B0%83%E5%BA%A6%E8%AF%AD%E4%B9%89%E4%B8%8E%20QoS%20%E9%99%B7%E9%98%B1/",
+  "date": "2026-12-09",
+  "year": 2026,
+  "month": 12,
+  "day": 9,
+  "category": "cloud-native",
+  "tags": [
+   "Docker",
+   "kubernetes",
+   "cloud-native",
+   "devops",
+   "container"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=7862",
+  "excerpt": "引言 先讲一个我在生产环境真实踩过的坑。 某电商大促前夜，一个订单服务 Pod 的 limits.cpu 被设成了 500m。团队的想法很朴素：“给它设个上限，防止它把节点 CPU 吃满，影响别的服务。”听起来很合理，对吧？ 结果大促当天，这个服务在流量上涨后 CPU 一直顶着 5"
+ },
+ {
   "title": "从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔",
   "url": "/2026/12/08/%E4%BB%8E%20Fixture%20%E4%BE%9D%E8%B5%96%E5%9B%BE%E5%88%B0%E6%8F%92%E4%BB%B6%E9%92%A9%E5%AD%90%EF%BC%9A%E6%8B%86%E8%A7%A3%20pytest%20%E7%9A%84%E2%80%9C%E9%9A%90%E5%BD%A2%E8%A3%85%E9%85%8D%E7%BA%BF%E2%80%9D%EF%BC%8C%E8%AE%A9%E6%B5%8B%E8%AF%95%E5%A4%B9%E5%85%B7%E5%83%8F%E4%B9%90%E9%AB%98%E4%B8%80%E6%A0%B7%E5%8F%AF%E6%8F%92%E6%8B%94/",
   "date": "2026-12-08",

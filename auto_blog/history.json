@@ -783,6 +783,13 @@
       "subtopic": "pytest 插件开发与自定义 Fixture 深度实践",
       "date": "2026-12-08",
       "url": "/2026/12/08/从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔/"
+    },
+    {
+      "title": "别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱",
+      "category": "cloud-native",
+      "subtopic": "K8s 资源配额与 QoS：request/limit 的科学配置",
+      "date": "2026-12-08",
+      "url": "/2026/12/09/别再把 limit 当保险丝：从 kubelet 源码看 request-limit 的真实调度语义与 QoS 陷阱/"
     }
   ],
   "used_subtopics": {
@@ -957,6 +964,7 @@
     "全链路压测：流量录制回放与容量规划": "dd6d322817370f367fd0994638601b92d951be63de9e6d2b9601d7124e90d16c",
     "AutoGen 实战：对话式多 Agent 框架与人工协作模式": "f19faf858e05a3e1895f5db02d9c880391f19563bb91301b8164025e817e995d",
     "强化学习基础：从 Q-Learning 到 PPO 算法": "d37270e3bf707a5aee0f014aff4f9344cf29f5cc5e87faed8076b9a7b3b23420",
-    "pytest 插件开发与自定义 Fixture 深度实践": "d37697af4dd1fc7ae5d3e3f4a9f34054dfc694fb7c0dd026fe9dfd62f461ba22"
+    "pytest 插件开发与自定义 Fixture 深度实践": "d37697af4dd1fc7ae5d3e3f4a9f34054dfc694fb7c0dd026fe9dfd62f461ba22",
+    "K8s 资源配额与 QoS：request/limit 的科学配置": "81e1fd89bc1a745e56face74c1965b8aa82480a3e9edf6e9ff42b9936e17ed80"
   }
 }

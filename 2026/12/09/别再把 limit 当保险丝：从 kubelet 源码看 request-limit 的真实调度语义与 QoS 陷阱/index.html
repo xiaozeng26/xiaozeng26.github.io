@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱 | 小曾博客</title>
+  <meta name="description" content="别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱 引言 先讲一个我在生产环境真实踩过的坑。 某电商大促前夜，一个订单服务 Pod 的 limits.cpu 被设成了 500m。团队的想法很朴素：“给它设个上限，防止它把节点 CPU 吃满，影响别的服务。”听起来很合理，对吧？ 结果大促当天，这个服务在流量上涨后 CPU 一直顶着 5">
+  <meta name="keywords" content="Docker,kubernetes,cloud-native,devops,container">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱">
+  <meta name="twitter:description" content="别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱 引言 先讲一个我在生产环境真实踩过的坑。 某电商大促前夜，一个订单服务 Pod 的 limits.cpu 被设成了 500m。团队的想法很朴素：“给它设个上限，防止它把节点 CPU 吃满，影响别的服务。”听起来很合理，对吧？ 结果大促当天，这个服务在流量上涨后 CPU 一直顶着 5">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=7862">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱 引言 先讲一个我在生产环境真实踩过的坑。 某电商大促前夜，一个订单服务 Pod 的 limits.cpu 被设成了 500m。团队的想法很朴素：“给它设个上限，防止它把节点 CPU 吃满，影响别的服务。”听起来很合理，对吧？ 结果大促当天，这个服务在流量上涨后 CPU 一直顶着 5">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=7862">
+  <meta property="article:published_time" content="2026-12-09T06:47:35.000Z">
+  <meta property="article:modified_time" content="2026-12-09T06:47:35.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别再把-limit-当保险丝-从-kubelet-源码看-request-limit-的真实调度语义与-QoS-陷阱"><span class="toc-text">别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-餐厅后厨的三张票"><span class="toc-text">核心概念：餐厅后厨的三张票</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析"><span class="toc-text">源码/原理深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-调度器为什么只看-request-NodeResourcesFit-的账本"><span class="toc-text">NodeResourcesFit 的账本">1. 调度器为什么只看 request：NodeResourcesFit 的账本</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-kubelet-如何把-request-limit-翻译成-cgroup-kuberuntime-与-qos-包"><span class="toc-text">kuberuntime 与 qos 包">2. kubelet 如何把 request/limit 翻译成 cgroup：kuberuntime 与 qos 包</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-QoS-分级-谁先被驱逐-源码说了算"><span class="toc-text">3. QoS 分级：谁先被驱逐，源码说了算</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-三种-QoS-的完整-Pod-定义与验证"><span class="toc-text">示例 1：三种 QoS 的完整 Pod 定义与验证</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-用-Go-程序观测并量化-CPU-Throttle-定位-假性性能问题"><span class="toc-text">示例 2：用 Go 程序观测并量化 CPU Throttle（定位“假性性能问题”）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-LimitRange-ResourceQuota-双保险-集群级治理"><span class="toc-text">示例 3：LimitRange + ResourceQuota 双保险（集群级治理）</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-request-limit-到底该怎么配"><span class="toc-text">方案对比：request/limit 到底该怎么配</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=7862)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-09"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-09</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-09"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-09</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">cloud-native</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别再把-limit-当保险丝-从-kubelet-源码看-request-limit-的真实调度语义与-QoS-陷阱"><a href="#别再把-limit-当保险丝-从-kubelet-源码看-request-limit-的真实调度语义与-QoS-陷阱" class="headerlink" title="别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱"></a>别再把 limit 当保险丝：从 kubelet 源码看 request/limit 的真实调度语义与 QoS 陷阱</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>先讲一个我在生产环境真实踩过的坑。</p>
+<p>某电商大促前夜，一个订单服务 Pod 的 <code>limits.cpu</code> 被设成了 <code>500m</code>。团队的想法很朴素：“给它设个上限，防止它把节点 CPU 吃满，影响别的服务。”听起来很合理，对吧？</p>
+<p>结果大促当天，这个服务在流量上涨后 CPU 一直顶着 <code>500m</code> 跑，响应时间从 80ms 飙到 2s。运维第一反应是“扩容”，于是把副本数从 10 扩到 40。诡异的事情发生了：<strong>节点 CPU 明明还有 60% 空闲，但新 Pod 全部 Pending，调度器报 <code>Insufficient cpu</code>。</strong></p>
+<p>原因就藏在两个数字里：<code>requests.cpu</code> 当时设的是 <code>500m</code>，而节点上已经跑了一堆 <code>requests</code> 加起来逼近上限的 Pod。<strong>调度器只认 request，不认 limit；而 CPU 的 limit 是“限流”不是“杀进程”</strong>。团队把 limit 当成了“保险丝”，却忘了 request 才是“占座券”。</p>
+<p>更糟的还在后面：由于这个服务内存 limit 设得偏紧，一旦发生内存尖峰，内核 OOM Killer 直接把它干掉，而同一节点上那些没设 limit 的“裸奔” Pod 反而活得很好——因为它们的 QoS 等级更高。</p>
+<p>这个案例浓缩了 K8s 资源管理里最容易被误解的三件事：<strong>request 决定调度、limit 决定节流/驱逐、QoS 决定谁先死</strong>。本文就从 kubelet 和调度器的源码出发，把这套语义彻底讲清楚，并给出可直接落地的配置方案。</p>
+<hr>
+<h2 id="核心概念-餐厅后厨的三张票"><a href="#核心概念-餐厅后厨的三张票" class="headerlink" title="核心概念：餐厅后厨的三张票"></a>核心概念：餐厅后厨的三张票</h2>
+<p>用一个餐厅后厨的类比来建立直觉：</p>
+<ul>
+<li><strong>request = 预订座位</strong>。你打电话订了 4 个人的位子，餐厅（调度器）就给你预留 4 个座，别人订不到。哪怕你只来了 2 个人，这 4 个座也不会让给别人。这就是 request 的<strong>预留语义</strong>。</li>
+</ul>
+<ul>
+<li><strong>limit = 自助餐的取餐上限</strong>。你最多能拿 5 盘菜。CPU 的 limit 相当于“你拿菜的速度上限”——超过了不是把你赶出去，而是<strong>让你排队慢一点</strong>（throttle）。内存的 limit 则相当于“你桌上最多放 5 盘”——超过了直接<strong>收盘子赶人</strong>（OOM Kill）。</li>
+</ul>
+<ul>
+<li><strong>QoS = 餐厅的 VIP 等级</strong>。座位紧张时，先请谁走？答案是看你的“押金”和“消费上限”设置得如何。</li>
+</ul>
+<p>对应的技术定义：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>request</th>
+<th>limit</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CPU</td>
+<td>调度器预留的核数，CFS 的 <code>cpu.shares</code></td>
+<td>CFS 配额 <code>cpu.cfs_quota_us</code>，超了被 throttle</td>
+</tr><tr>
+<td>内存</td>
+<td>调度预留，同时影响驱逐阈值</td>
+<td>cgroup 内存上限，超了 OOM Kill</td>
+</tr><tr>
+<td>谁在读它</td>
+<td>kube-scheduler</td>
+<td>kubelet + 内核 cgroup</td>
+</tr></tbody></table>
+<p>关键结论先摆在这里：<strong>CPU 是“可压缩资源”（compressible），超 limit 只是被限速；内存是“不可压缩资源”（incompressible），超 limit 就是死。</strong> 很多事故的根因，就是没区分这两类资源的 limit 语义。</p>
+<hr>
+<h2 id="源码-原理深度分析"><a href="#源码-原理深度分析" class="headerlink" title="源码/原理深度分析"></a>源码/原理深度分析</h2>
+<h3 id="1-调度器为什么只看-request-NodeResourcesFit-的账本"><a href="#1-调度器为什么只看-request-NodeResourcesFit-的账本" class="headerlink" title="1. 调度器为什么只看 request：<code>NodeResourcesFit</code> 的账本"></a>1. 调度器为什么只看 request：<code>NodeResourcesFit</code> 的账本</h3>
+<p>kube-scheduler 在过滤节点时，核心逻辑在 <code>pkg/scheduler/framework/plugins/noderesources/fit.go</code>。它维护一个节点的“已分配账本”，这个账本只累加 Pod 的 <strong>requests</strong>：</p>
+<figure class="highlight go"><pre><code class="language-go">// 伪代码，源自 NodeResourcesFit 插件核心逻辑
+func (f *Fit) Filter(ctx context.Context, cycleState *framework.CycleState, pod *v1.Pod, nodeInfo *framework.NodeInfo) *framework.Status {
+    // nodeInfo 内部维护 requested 资源
+    // requested = 所有已调度 Pod 的 requests 之和 + 本 Pod 的 requests
+    if !fits(nodeInfo, pod) {
+        return framework.NewStatus(framework.Unschedulable, &quot;Insufficient cpu/memory&quot;)
+    }
+    return nil
+}
+
+// nodeInfo 的账本来源：只读 pod.Spec.Containers[].Resources.Requests
+func (n *NodeInfo) AddPod(pod *v1.Pod) {
+    for _, c := range pod.Spec.Containers {
+        n.Requested.MilliCPU += c.Resources.Requests.Cpu().MilliValue()
+        n.Requested.Memory   += c.Resources.Requests.Memory().Value()
+    }
+}</code></pre></figure>
+<p><strong>这就是 <code>Insufficient cpu</code> 的直接来源</strong>：节点实际 CPU 使用率可能是 40%，但只要 <code>sum(requests) + newPod.requests > allocatable</code>，就调度不进去。limit 在调度器眼里根本不存在。</p>
+<blockquote>
+<p>类比：调度器是餐厅领班，只看你订了几桌（request）。厨房此刻多忙（实际利用率），领班不关心。</p>
+</blockquote>
+<h3 id="2-kubelet-如何把-request-limit-翻译成-cgroup-kuberuntime-与-qos-包"><a href="#2-kubelet-如何把-request-limit-翻译成-cgroup-kuberuntime-与-qos-包" class="headerlink" title="2. kubelet 如何把 request/limit 翻译成 cgroup：<code>kuberuntime</code> 与 <code>qos</code> 包"></a>2. kubelet 如何把 request/limit 翻译成 cgroup：<code>kuberuntime</code> 与 <code>qos</code> 包</h3>
+<p>Pod 调度到节点后，kubelet 的 <code>pkg/kubelet/kuberuntime</code> 会调用 <code>pkg/kubelet/cm</code>（container manager）来创建 cgroup。核心的换算发生在 <code>pkg/kubelet/cm/helpers_linux.go</code>：</p>
+<figure class="highlight go"><pre><code class="language-go">// 简化自 pkg/kubelet/cm/helpers_linux.go
+func ResourceConfigForPod(pod *v1.Pod, ...) *libcontainerconfigs.Resources {
+    // CPU shares：把 request 换算成 shares
+    // 公式：shares = requestMilliCPU * 1024 / 1000，最小为 2
+    cpuShares := MilliCPUToShares(totalRequestMilliCPU)
+
+    // CPU quota：把 limit 换算成 cfs_quota
+    // 公式：quota = limitMilliCPU * cfsPeriod / 1000
+    cpuQuota := MilliCPUToQuota(totalLimitMilliCPU, cfsPeriodUs)
+
+    return &amp;libcontainerconfigs.Resources{
+        CpuShares: uint64(cpuShares),   // 对应 cgroup cpu.shares
+        CpuQuota: cpuQuota,             // 对应 cgroup cpu.cfs_quota_us
+        Memory:   totalLimitBytes,      // 对应 cgroup memory.limit_in_bytes
+    }
+}</code></pre></figure>
+<p>这里有两个极其重要的细节：</p>
+<p><strong>细节一：shares 的绝对值无意义，比例才有意义。</strong> <code>cpu.shares</code> 默认 1024，只在节点 CPU 争抢时才生效。一个 request=1000m 的 Pod 得到 1024 shares，一个 request=500m 的得到 512 shares。当节点 CPU 打满时，内核按 shares 比例分配时间片。所以 <strong>request 设大 = 争抢时更有话语权</strong>，设小 = 饿的时候先饿你。</p>
+<p><strong>细节二：CPU limit 的实现是 CFS 带宽控制，不是“杀掉”。</strong> 当容器在一个 <code>cfs_period</code>（默认 100ms）内用完了 <code>cfs_quota</code>，内核会把它<strong>强制睡眠到下一个周期</strong>。这就是 <code>container_cpu_cfs_throttled_periods_total</code> 指标暴涨、P99 延迟抖动的根因。100ms 的周期意味着：<strong>一个 limit=500m 的容器，最多每 100ms 用 50ms CPU，一旦某次请求计算量突增，就会撞墙睡到下一周期。</strong></p>
+<div class="mermaid">
+graph TD
+    A[Pod 创建] --> B[kube-scheduler]
+    B -->|只看 requests| C{节点 allocatable 够吗?}
+    C -->|不够| D[Pending: Insufficient cpu]
+    C -->|够| E[绑定节点]
+    E --> F[kubelet 创建 cgroup]
+    F --> G[request → cpu.shares 权重]
+    F --> H[limit → cpu.cfs_quota 配额]
+    F --> I[limit → memory.limit_in_bytes]
+    G --> J[CPU 争抢时按比例分]
+    H --> K[超配额被 throttle 睡眠]
+    I --> L[超内存被 OOM Kill]
+    K --> M[延迟抖动 P99 上升]
+    L --> N[Pod 重启 CrashLoop]
+</div>
+<h3 id="3-QoS-分级-谁先被驱逐-源码说了算"><a href="#3-QoS-分级-谁先被驱逐-源码说了算" class="headerlink" title="3. QoS 分级：谁先被驱逐，源码说了算"></a>3. QoS 分级：谁先被驱逐，源码说了算</h3>
+<p>QoS 等级在 <code>pkg/apis/core/v1/helper/qos/qos.go</code> 里计算，逻辑就三行判断：</p>
+<figure class="highlight go"><pre><code class="language-go">func ComputePodQOS(pod *v1.Pod) v1.PodQOSClass {
+    requests := v1.ResourceList{}
+    limits := v1.ResourceList{}
+    // ... 汇总所有容器的 requests 和 limits
+    if len(requests) == 0 &amp;&amp; len(limits) == 0 {
+        return v1.PodQOSBestEffort      // 啥都没设 → BestEffort
+    }
+    if qosLimitsMatchRequests(requests, limits) {
+        return v1.PodQOSGuaranteed      // requests == limits（且都设了）→ Guaranteed
+    }
+    return v1.PodQOSBurstable           // 其他 → Burstable
+}</code></pre></figure>
+<p>注意 <code>Guaranteed</code> 的判定条件非常苛刻：<strong>每个容器的 CPU 和内存的 request 都必须等于 limit，且必须显式设置。</strong> 只要有一个容器漏设，整个 Pod 就降级为 Burstable。</p>
+<p>QoS 在驱逐时的优先级（kubelet eviction manager）：</p>
+<ol>
+<li><code>BestEffort</code> 先走；</li>
+<li>然后 <code>Burstable</code>，且<strong>按其实际用量超出 request 的程度排序</strong>（<code>oom_score_adj</code> 越高越容易被杀）；</li>
+<li><code>Guaranteed</code> 最后。</li>
+</ol>
+<p><code>oom_score_adj</code> 的换算在 <code>pkg/kubelet/qos/policy.go</code>：</p>
+<figure class="highlight go"><pre><code class="language-go">// BestEffort: 1000（最容易被 OOM）
+// Guaranteed: -997（几乎杀不到）
+// Burstable: 按 request 占比在 2 ~ 999 之间线性插值
+func GetContainerOOMScoreAdjust(pod *v1.Pod, container *v1.Container, ...) int {
+    switch pod.Status.QOSClass {
+    case v1.PodQOSGuaranteed:
+        return -997
+    case v1.PodQOSBestEffort:
+        return 1000
+    default: // Burstable
+        // memoryRequest 占节点内存比例越大，分数越低（越安全）
+        return int(float64(memoryRequest) / float64(nodeMemoryCapacity) * 1000) - 1000
+    }
+}</code></pre></figure>
+<p><strong>这解释了一个反直觉现象</strong>：一个 request 设得很大的 Burstable Pod，在内存紧张时反而比 request 设得小的更“抗杀”。因为它的 <code>oom_score_adj</code> 更低。</p>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<h3 id="示例-1-三种-QoS-的完整-Pod-定义与验证"><a href="#示例-1-三种-QoS-的完整-Pod-定义与验证" class="headerlink" title="示例 1：三种 QoS 的完整 Pod 定义与验证"></a>示例 1：三种 QoS 的完整 Pod 定义与验证</h3>
+<figure class="highlight yaml"><pre><code class="language-yaml"># besteffort.yaml —— 什么都不设，节点内存紧张时第一个被杀
+apiVersion: v1
+kind: Pod
+metadata:
+  name: qos-besteffort
+spec:
+  containers:
+  - name: app
+    image: nginx:1.25
+    # 注意：完全没有 resources 字段
+---
+# burstable.yaml —— request &lt; limit，最灵活但也最需要监控
+apiVersion: v1
+kind: Pod
+metadata:
+  name: qos-burstable
+spec:
+  containers:
+  - name: app
+    image: nginx:1.25
+    resources:
+      requests:
+        cpu: &quot;250m&quot;      # 调度器预留 0.25 核
+        memory: &quot;256Mi&quot;  # 调度器预留 256Mi
+      limits:
+        cpu: &quot;1000m&quot;     # 最多用 1 核，超了被 throttle
+        memory: &quot;512Mi&quot;  # 超了被 OOM Kill
+---
+# guaranteed.yaml —— request == limit，几乎不会被驱逐
+apiVersion: v1
+kind: Pod
+metadata:
+  name: qos-guaranteed
+spec:
+  containers:
+  - name: app
+    image: nginx:1.25
+    resources:
+      requests:
+        cpu: &quot;500m&quot;
+        memory: &quot;512Mi&quot;
+      limits:
+        cpu: &quot;500m&quot;      # 必须等于 request
+        memory: &quot;512Mi&quot;  # 必须等于 request</code></pre></figure>
+<p>部署后用下面命令验证 QoS 与 cgroup 落盘值：</p>
+<figure class="highlight bash"><pre><code class="language-bash"># 1. 查看 QoS 等级
+kubectl get pod qos-burstable -o jsonpath=&#x27;{.status.qosClass}&#x27;
+# 输出：Burstable
+
+# 2. 进入节点，找到容器 cgroup，看真实内核参数
+# cgroup v2 路径示例
+cat /sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/*/cpu.weight
+# request=250m → cpu.weight 约为 2560（v2 用 weight，范围 1~10000）
+
+cat /sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/*/cpu.max
+# limit=1000m → &quot;100000 100000&quot;（quota=100ms, period=100ms）
+
+cat /sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/*/memory.max
+# limit=512Mi → 536870912</code></pre></figure>
+<h3 id="示例-2-用-Go-程序观测并量化-CPU-Throttle-定位-假性性能问题"><a href="#示例-2-用-Go-程序观测并量化-CPU-Throttle-定位-假性性能问题" class="headerlink" title="示例 2：用 Go 程序观测并量化 CPU Throttle（定位“假性性能问题”）"></a>示例 2：用 Go 程序观测并量化 CPU Throttle（定位“假性性能问题”）</h3>
+<p>CPU throttle 是 limit 配置不当最隐蔽的症状。下面这个程序读取容器的 cgroup 指标，计算 throttle 比例，直接告诉你 limit 是否设得太紧。</p>
+<figure class="highlight go"><pre><code class="language-go">package main
+
+import (
+	&quot;fmt&quot;
+	&quot;os&quot;
+	&quot;strconv&quot;
+	&quot;strings&quot;
+)
+
+// readCgroupFlat 读取 cgroup v2 的 flat keyed 文件（如 cpu.stat）
+func readCgroupFlat(path string) map[string]int64 {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		panic(fmt.Sprintf(&quot;read %s failed: %v&quot;, path, err))
+	}
+	result := make(map[string]int64)
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), &quot;\n&quot;) {
+		fields := strings.Fields(line)
+		if len(fields) == 2 {
+			v, _ := strconv.ParseInt(fields[1], 10, 64)
+			result[fields[0]] = v
+		}
+	}
+	return result
+}
+
+func main() {
+	// 在容器内运行，cgroup v2 下 cpu.stat 就在 /sys/fs/cgroup/cpu.stat
+	// 若在节点上排查，需替换为具体 Pod 的 cgroup 路径
+	stat := readCgroupFlat(&quot;/sys/fs/cgroup/cpu.stat&quot;)
+
+	nrPeriods := stat[&quot;nr_periods&quot;]        // 总周期数
+	nrThrottled := stat[&quot;nr_throttled&quot;]    // 被 throttle 的周期数
+	throttledUs := stat[&quot;throttled_usec&quot;]  // 累计被限流的时间（微秒）
+
+	// throttle 比例：有多少比例的调度周期被限流了
+	var ratio float64
+	if nrPeriods &gt; 0 {
+		ratio = float64(nrThrottled) / float64(nrPeriods) * 100
+	}
+
+	fmt.Printf(&quot;总调度周期: %d\n&quot;, nrPeriods)
+	fmt.Printf(&quot;被限流周期: %d\n&quot;, nrThrottled)
+	fmt.Printf(&quot;累计限流时长: %.2f 秒\n&quot;, float64(throttledUs)/1e6)
+	fmt.Printf(&quot;限流周期占比: %.2f%%\n&quot;, ratio)
+
+	// 经验阈值：&gt; 5% 说明 limit 偏紧，&gt; 25% 基本可以断定是配置问题
+	switch {
+	case ratio &gt; 25:
+		fmt.Println(&quot;⚠️  严重限流：limit 明显偏低，服务延迟抖动大概率源于此&quot;)
+	case ratio &gt; 5:
+		fmt.Println(&quot;⚠️  轻度限流：建议结合 P99 延迟评估是否需要上调 limit&quot;)
+	default:
+		fmt.Println(&quot;✅ 限流比例健康&quot;)
+	}
+}</code></pre></figure>
+<p>这个程序的实战价值在于：当业务方抱怨“服务莫名变慢但 CPU 使用率只有 50%”时，跑一下就能证明是不是 throttle 在作祟——<strong>使用率 50% 恰恰是因为撞了 quota 被强制睡眠，均值被拉低</strong>。</p>
+<h3 id="示例-3-LimitRange-ResourceQuota-双保险-集群级治理"><a href="#示例-3-LimitRange-ResourceQuota-双保险-集群级治理" class="headerlink" title="示例 3：LimitRange + ResourceQuota 双保险（集群级治理）"></a>示例 3：LimitRange + ResourceQuota 双保险（集群级治理）</h3>
+<p>单靠开发自觉设 request/limit 不可靠。生产上应该用 <code>LimitRange</code> 设默认值和上下限，用 <code>ResourceQuota</code> 兜住命名空间总量。</p>
+<figure class="highlight yaml"><pre><code class="language-yaml"># limitrange.yaml —— 命名空间级别的默认值与边界约束
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: default-limits
+  namespace: prod
+spec:
+  limits:
+  - type: Container
+    # 没设 limit 的容器自动补上这些默认值
+    default:
+      cpu: &quot;500m&quot;
+      memory: &quot;512Mi&quot;
+    # 没设 request 的容器自动补上这些默认值
+    defaultRequest:
+      cpu: &quot;100m&quot;
+      memory: &quot;128Mi&quot;
+    # 硬边界：任何容器都不能突破
+    max:
+      cpu: &quot;4&quot;
+      memory: &quot;8Gi&quot;
+    min:
+      cpu: &quot;50m&quot;
+      memory: &quot;64Mi&quot;
+    # limit 与 request 的比值上限，防止有人 request=1 limit=100 薅调度器
+    maxLimitRequestRatio:
+      cpu: &quot;10&quot;
+      memory: &quot;4&quot;
+---
+# resourcequota.yaml —— 命名空间总量兜底
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: prod-quota
+  namespace: prod
+spec:
+  hard:
+    requests.cpu: &quot;40&quot;        # 整个 ns 的 request 总量上限
+    requests.memory: &quot;80Gi&quot;
+    limits.cpu: &quot;80&quot;
+    limits.memory: &quot;160Gi&quot;
+    pods: &quot;200&quot;
+    # 强制要求：所有 Pod 必须显式设置 request/limit，否则拒绝创建
+    # （配合 LimitRange 的 default 即可满足）</code></pre></figure>
+<p>配合以下命令验证约束生效：</p>
+<figure class="highlight bash"><pre><code class="language-bash"># 尝试创建一个突破 maxLimitRequestRatio 的 Pod，会被 API Server 拒绝
+kubectl apply -f - &lt;&lt;&#x27;EOF&#x27;
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad-ratio
+  namespace: prod
+spec:
+  containers:
+  - name: app
+    image: nginx
+    resources:
+      requests: { cpu: &quot;10m&quot;, memory: &quot;64Mi&quot; }
+      limits:   { cpu: &quot;4&quot;,   memory: &quot;8Gi&quot; }   # ratio 超限，会被拒
+EOF
+# 预期报错：must be less than or equal to cpu limit/request ratio &#x27;10&#x27;</code></pre></figure>
+<hr>
+<h2 id="方案对比-request-limit-到底该怎么配"><a href="#方案对比-request-limit-到底该怎么配" class="headerlink" title="方案对比：request/limit 到底该怎么配"></a>方案对比：request/limit 到底该怎么配</h2>
+<p>业界对 request/limit 的配置有几种主流流派，没有银弹，关键看工作负载类型：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>CPU request</th>
+<th>CPU limit</th>
+<th>内存 request</th>
+<th>内存 limit</th>
+<th>适用场景</th>
+<th>缺点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Guaranteed 派</strong>（request=limit）</td>
+<td>= limit</td>
+<td>固定</td>
+<td>= limit</td>
+<td>固定</td>
+<td>延迟敏感的核心服务、数据库</td>
+<td>资源利用率低，弹性差</td>
+</tr><tr>
+<td><strong>CPU 不设 limit 派</strong></td>
+<td>按 P50 设</td>
+<td><strong>不设</strong></td>
+<td>按 P90 设</td>
+<td>按峰值设</td>
+<td>大多数在线业务（推荐）</td>
+<td>需节点有 CPU 隔离兜底</td>
+</tr><tr>
+<td><strong>Burstable 保守派</strong></td>
+<td>按 P50</td>
+<td>按 P99×1.5</td>
+<td>按 P90</td>
+<td>按峰值×1.2</td>
+<td>通用微服务</td>
+<td>limit 需持续调优</td>
+</tr><tr>
+<td><strong>BestEffort 裸奔派</strong></td>
+<td>不设</td>
+<td>不设</td>
+<td>不设</td>
+<td>不设</td>
+<td>仅限批处理、可中断任务</td>
+<td>随时被驱逐，绝不可用于在线</td>
+</tr></tbody></table>
+<p><strong>为什么我强烈推荐“CPU 不设 limit”</strong>？因为 CPU 是可压缩资源，不设 limit 时容器最多在争抢时按 shares 让出份额，不会拖垮节点；而设了 limit 反而引入 CFS throttle 的延迟毛刺。这与内存截然相反——<strong>内存 limit 必须设</strong>，否则一个内存泄漏就能拖垮整台节点。</p>
+<p>Google 的 Borg 论文和后续的 K8s 实践都印证了这一点：CPU 用“权重+抢占”管理，内存用“硬上限+驱逐”管理。把 CPU 当内存管（设硬 limit），是很多团队性能问题的隐形来源。</p>
+<p>对比一下云厂商托管方案的差异：AWS EKS 的 Fargate 模式下，request 直接映射到计费规格，不设 limit 等于按 request 计费但可突增；而自建集群的 kubelet 则完全依赖你配置的 <code>--kube-reserved</code> 和 <code>--system-reserved</code> 来保护系统进程。<strong>托管方案帮你兜了系统资源隔离，自建方案必须自己算好 reserved 的账。</strong></p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p><strong>1. request 要基于真实 P50/P90 数据，不要拍脑袋。</strong></p>
+<p>用 <code>kubectl top pod</code> 或 Prometheus 的 <code>container_cpu_usage_seconds_total</code> 拉两周数据，CPU request 取 P50，内存 request 取 P90。request 设太大会导致调度浪费（节点看着空却调度不进），设太小会在争抢时被饿死。</p>
+<p><strong>2. CPU limit 能不给就不给；非给不可时，留足 2~3 倍余量。</strong></p>
+<p>如果因为多租户隔离必须设 CPU limit，务必监控 <code>container_cpu_cfs_throttled_periods_total</code>，throttle 比例超过 5% 就该评估上调。特别注意：<strong>单核以下的小 limit（如 100m、200m）最容易触发 throttle</strong>，因为 100ms 周期内只够跑 10~20ms，任何一次 GC 或突发计算都会撞墙。</p>
+<p><strong>3. 内存 limit 必须设，且要覆盖真实峰值 + 20% 缓冲。</strong></p>
+<p>内存超 limit 是 OOM Kill，不是限速。用 <code>container_memory_working_set_bytes</code> 的 P99 乘 1.2。同时注意：<strong>Java 应用要配 <code>-XX:MaxRAMPercentage</code></strong>，否则 JVM 看不到 cgroup limit（老版本 JDK 尤其如此），堆外内存 + 堆内存轻易突破 limit。</p>
+<p><strong>4. 警惕 <code>maxLimitRequestRatio</code> 的反向陷阱。</strong></p>
+<p>设了 ratio 上限能防薅调度器，但如果设得太紧（比如 ratio=1），等于强制所有 Pod 变 Guaranteed，牺牲了弹性。一般 CPU ratio 设 4~10，内存 ratio 设 2~4 比较合理。</p>
+<p><strong>5. 系统预留（kube-reserved / system-reserved）不能省。</strong></p>
+<p>自建集群务必给 kubelet 配 <code>--system-reserved=cpu=500m,memory=1Gi --kube-reserved=cpu=500m,memory=1Gi</code>。否则 Pod 的 requests 会把节点 allocatable 吃干，系统进程（kubelet、containerd）被饿死，表现为节点 NotReady。</p>
+<p><strong>6. 用 VPA 的 <code>Off</code> 模式做推荐，而不是 <code>Auto</code> 直接改。</strong></p>
+<p>Vertical Pod Autoscaler 的 recommender 能基于历史用量给出 request 建议，但 <code>Auto</code> 模式会重启 Pod 来应用变更，对在线业务是灾难。生产上建议用 <code>Off</code> 模式只取推荐值，人工评审后再改。</p>
+<p><strong>7. 常见坑速查表：</strong></p>
+<table>
+<thead>
+<tr>
+<th>现象</th>
+<th>根因</th>
+<th>排查命令</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Pod Pending 但节点 CPU 空闲</td>
+<td>request 总和超 allocatable</td>
+<td><code>kubectl describe pod</code> 看 Events；<code>kubectl describe node</code> 看 Allocated resources</td>
+</tr><tr>
+<td>服务延迟周期性抖动</td>
+<td>CPU limit 触发 CFS throttle</td>
+<td>读 <code>cpu.stat</code> 的 <code>nr_throttled</code></td>
+</tr><tr>
+<td>Pod 反复 OOMKilled</td>
+<td>内存 limit 低于真实峰值</td>
+<td><code>kubectl describe pod</code> 看 Last State；<code>container_memory_working_set_bytes</code></td>
+</tr><tr>
+<td>内存充足却驱逐 Pod</td>
+<td>节点 <code>memory.available</code> 低于 eviction 阈值</td>
+<td>kubelet 日志 + <code>kubectl get events</code></td>
+</tr><tr>
+<td>同一节点部分 Pod 被杀部分没事</td>
+<td>QoS 等级差异</td>
+<td><code>kubectl get pod -o jsonpath='{.status.qosClass}'</code></td>
+</tr></tbody></table>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头那个大促事故：<code>Insufficient cpu</code> 是因为 request 占满了调度账本，而 CPU 只用了 60% 是因为 limit 在 throttle——<strong>这两个数字从不同维度描述资源，却被团队混为一谈</strong>。</p>
+<p>三个必须刻进肌肉记忆的结论：</p>
+<ol>
+<li><strong>调度器只认 request，limit 在调度阶段完全不存在。</strong> request 是“占座券”，设大了浪费、设小了挨饿。</li>
+<li><strong>CPU limit 是限速器，内存 limit 是断头台。</strong> CPU 超了被 CFS 睡眠到下一周期（延迟毛刺），内存超了被 OOM Kill（进程死亡）。对在线业务，CPU 尽量不设 limit，内存必须设 limit。</li>
+<li><strong>QoS 由 request/limit 的关系推导，决定驱逐顺序。</strong> 想要“抗杀”，就靠近 Guaranteed；想要“弹性”，就接受 Burstable 并做好监控。</li>
+</ol>
+<p>延伸思考：上面这套语义在多租户场景下会遇到新问题——当租户 A 的 Burstable Pod 和租户 B 的 Guaranteed Pod 混部时，CPU shares 的权重争抢是否公平？答案是<strong>不完全公平</strong>，因为 shares 是节点级全局比例，租户间没有隔离。这正是 Kata Containers、以及 K8s 的 CPU Manager（<code>static</code> 策略绑核）要解决的问题。如果你对“如何用 CPU Manager 给核心业务做独占绑核”感兴趣，那是下一个值得深挖的话题——它能把 CPU 的“软隔离”升级成“硬隔离”，彻底消灭 throttle 毛刺。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
