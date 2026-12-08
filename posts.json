@@ -1,5 +1,23 @@
 [
  {
+  "title": "从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔",
+  "url": "/2026/12/08/%E4%BB%8E%20Fixture%20%E4%BE%9D%E8%B5%96%E5%9B%BE%E5%88%B0%E6%8F%92%E4%BB%B6%E9%92%A9%E5%AD%90%EF%BC%9A%E6%8B%86%E8%A7%A3%20pytest%20%E7%9A%84%E2%80%9C%E9%9A%90%E5%BD%A2%E8%A3%85%E9%85%8D%E7%BA%BF%E2%80%9D%EF%BC%8C%E8%AE%A9%E6%B5%8B%E8%AF%95%E5%A4%B9%E5%85%B7%E5%83%8F%E4%B9%90%E9%AB%98%E4%B8%80%E6%A0%B7%E5%8F%AF%E6%8F%92%E6%8B%94/",
+  "date": "2026-12-08",
+  "year": 2026,
+  "month": 12,
+  "day": 8,
+  "category": "python",
+  "tags": [
+   "python",
+   "fastapi",
+   "async",
+   "django",
+   "source-code"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2196",
+  "excerpt": "引言 先说一个我在真实项目里踩过的坑。 团队里有一个基于 FastAPI + asyncpg 的异步服务，测试用 pytest-asyncio 跑。最初一切安好，直到某天有人往 conftest.py 里加了一个 db_session fixture，顺手在里面做了 await conn.exe"
+ },
+ {
   "title": "别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑",
   "url": "/2026/12/07/%E5%88%AB%E5%86%8D%E7%94%A8DQN%E7%A1%AC%E5%88%9A%E6%89%80%E6%9C%89%E5%9C%BA%E6%99%AF%E4%BA%86%EF%BC%9A%E4%BB%8EQ%E8%A1%A8%E5%88%B0PPO%EF%BC%8C%E4%B8%80%E6%AC%A1%E8%AE%B2%E9%80%8F%E5%BC%BA%E5%8C%96%E5%AD%A6%E4%B9%A0%E7%AE%97%E6%B3%95%E7%9A%84%E9%80%89%E5%9E%8B%E9%80%BB%E8%BE%91/",
   "date": "2026-12-07",

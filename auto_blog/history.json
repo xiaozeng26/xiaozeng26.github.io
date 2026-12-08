@@ -776,6 +776,13 @@
       "subtopic": "强化学习基础：从 Q-Learning 到 PPO 算法",
       "date": "2026-12-06",
       "url": "/2026/12/07/别再用DQN硬刚所有场景了：从Q表到PPO，一次讲透强化学习算法的选型逻辑/"
+    },
+    {
+      "title": "从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔",
+      "category": "python",
+      "subtopic": "pytest 插件开发与自定义 Fixture 深度实践",
+      "date": "2026-12-08",
+      "url": "/2026/12/08/从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔/"
     }
   ],
   "used_subtopics": {
@@ -949,6 +956,7 @@
     "MySQL 慢查询优化：EXPLAIN 与索引优化实战": "752f163c39b2233bf4246257d4169d2e3d4c8a7184e942fd7f1f34b183e69ff1",
     "全链路压测：流量录制回放与容量规划": "dd6d322817370f367fd0994638601b92d951be63de9e6d2b9601d7124e90d16c",
     "AutoGen 实战：对话式多 Agent 框架与人工协作模式": "f19faf858e05a3e1895f5db02d9c880391f19563bb91301b8164025e817e995d",
-    "强化学习基础：从 Q-Learning 到 PPO 算法": "d37270e3bf707a5aee0f014aff4f9344cf29f5cc5e87faed8076b9a7b3b23420"
+    "强化学习基础：从 Q-Learning 到 PPO 算法": "d37270e3bf707a5aee0f014aff4f9344cf29f5cc5e87faed8076b9a7b3b23420",
+    "pytest 插件开发与自定义 Fixture 深度实践": "d37697af4dd1fc7ae5d3e3f4a9f34054dfc694fb7c0dd026fe9dfd62f461ba22"
   }
 }

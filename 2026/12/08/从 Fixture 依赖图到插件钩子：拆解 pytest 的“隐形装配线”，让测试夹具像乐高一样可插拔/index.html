@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔 | 小曾博客</title>
+  <meta name="description" content="从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔 引言 先说一个我在真实项目里踩过的坑。 团队里有一个基于 FastAPI + asyncpg 的异步服务，测试用 pytest-asyncio 跑。最初一切安好，直到某天有人往 conftest.py 里加了一个 db_session fixture，顺手在里面做了 await conn.exe">
+  <meta name="keywords" content="python,fastapi,async,django,source-code">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔">
+  <meta name="twitter:description" content="从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔 引言 先说一个我在真实项目里踩过的坑。 团队里有一个基于 FastAPI + asyncpg 的异步服务，测试用 pytest-asyncio 跑。最初一切安好，直到某天有人往 conftest.py 里加了一个 db_session fixture，顺手在里面做了 await conn.exe">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2196">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔 引言 先说一个我在真实项目里踩过的坑。 团队里有一个基于 FastAPI + asyncpg 的异步服务，测试用 pytest-asyncio 跑。最初一切安好，直到某天有人往 conftest.py 里加了一个 db_session fixture，顺手在里面做了 await conn.exe">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2196">
+  <meta property="article:published_time" content="2026-12-08T09:44:09.000Z">
+  <meta property="article:modified_time" content="2026-12-08T09:44:09.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#从-Fixture-依赖图到插件钩子-拆解-pytest-的-隐形装配线-让测试夹具像乐高一样可插拔"><span class="toc-text">从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-pytest-的-隐形装配线"><span class="toc-text">核心概念：pytest 的“隐形装配线”</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析"><span class="toc-text">源码/原理深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第一层-测试函数调用时-pytest-怎么-找到-fixture"><span class="toc-text">第一层：测试函数调用时，pytest 怎么“找到” fixture</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第二层-缓存与作用域-为什么你的-fixture-只跑了一次"><span class="toc-text">第二层：缓存与作用域——为什么你的 fixture 只跑了一次</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第三层-插件钩子-pytest-函数到底在哪被调用"><span class="toc-text">pytest_* 函数到底在哪被调用">第三层：插件钩子——pytest_* 函数到底在哪被调用</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第四层-异步-fixture-的特殊性"><span class="toc-text">第四层：异步 fixture 的特殊性</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码-三个完整可运行的插件-fixture"><span class="toc-text">实战代码：三个完整可运行的插件/fixture</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例一-类型安全的自定义-fixture-依赖链"><span class="toc-text">示例一：类型安全的自定义 fixture 依赖链</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例二-一个真正的-pytest-插件-统一给所有-fixture-加耗时监控"><span class="toc-text">示例二：一个真正的 pytest 插件——统一给所有 fixture 加耗时监控</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例三-异步-fixture-事件循环作用域对齐-Django-asyncpg-场景"><span class="toc-text">示例三：异步 fixture + 事件循环作用域对齐（Django/asyncpg 场景）</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-pytest-fixture-vs-其他-依赖注入-方案"><span class="toc-text">方案对比：pytest fixture vs 其他“依赖注入”方案</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2196)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-08"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-08</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-08"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-08</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">python</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="从-Fixture-依赖图到插件钩子-拆解-pytest-的-隐形装配线-让测试夹具像乐高一样可插拔"><a href="#从-Fixture-依赖图到插件钩子-拆解-pytest-的-隐形装配线-让测试夹具像乐高一样可插拔" class="headerlink" title="从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔"></a>从 Fixture 依赖图到插件钩子：拆解 pytest 的“隐形装配线”，让测试夹具像乐高一样可插拔</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>先说一个我在真实项目里踩过的坑。</p>
+<p>团队里有一个基于 FastAPI + asyncpg 的异步服务，测试用 <code>pytest-asyncio</code> 跑。最初一切安好，直到某天有人往 <code>conftest.py</code> 里加了一个 <code>db_session</code> fixture，顺手在里面做了 <code>await conn.execute("TRUNCATE ...")</code>。结果 CI 上偶发失败，报错是 <code>RuntimeError: Event loop is closed</code>。排查了半天才发现：这个 fixture 是同步函数，却调用了异步操作，被 <code>pytest-asyncio</code> 用了一个临时事件循环跑，跟测试函数自己的 loop 不是同一个。</p>
+<p>这不是谁写错了某一行代码的问题，而是<strong>整个团队对“pytest 到底怎么装配 fixture”缺乏共同心智模型</strong>。大家把 fixture 当成“会自动注入的全局变量”，却不知道它背后有一张依赖图、一套缓存策略、一条作用域链，以及一套插件钩子协议。</p>
+<p>这篇文章想做的事情很明确：<strong>把 pytest 的 fixture 装配机制和插件钩子系统，从源码层面拆开给你看</strong>。看完之后你不仅能写出正确的自定义 fixture，还能写出真正可复用的插件——比如给 Django 项目注入事务隔离、给 FastAPI 项目自动管理 TestClient 生命周期、给异步测试统一事件循环策略。</p>
+<p>我们分四层往下走：调用链（<code>pytest</code> 怎么找到 fixture）→ 缓存与作用域（fixture 为什么只跑一次）→ 插件钩子（<code>pytest_*</code> 函数在哪被调用）→ 实战（三个完整可运行插件）。</p>
+<hr>
+<h2 id="核心概念-pytest-的-隐形装配线"><a href="#核心概念-pytest-的-隐形装配线" class="headerlink" title="核心概念：pytest 的“隐形装配线”"></a>核心概念：pytest 的“隐形装配线”</h2>
+<p>先上一个生活化类比。</p>
+<p>想象一家连锁餐厅的后厨。顾客（测试函数）点单时只写“我要一份宫保鸡丁”，不会自己去切菜、生火、备料。后厨有一套<strong>备料流水线</strong>：洗菜工、切配工、灶台工，每个人只负责自己那一环，而且<strong>同一个班次里，同一份备料只做一次</strong>，谁需要谁去取。如果某个环节（比如切配）中途换了供应商（参数化），流水线会自动重跑对应环节。</p>
+<p>pytest 的 fixture 系统就是这条流水线：</p>
+<ul>
+<li><strong>测试函数</strong> = 顾客，只在参数列表里声明“我需要 <code>db_session</code>”；</li>
+</ul>
+<ul>
+<li><strong>fixture</strong> = 备料工序，可以依赖其他工序（<code>db_session</code> 依赖 <code>db_engine</code>）；</li>
+</ul>
+<ul>
+<li><strong>作用域（scope）</strong> = 班次粒度，<code>session</code> 是整晚一班，<code>function</code> 是每单现做；</li>
+</ul>
+<ul>
+<li><strong>缓存（cache）</strong> = 同一班次内同一份备料不重复做；</li>
+</ul>
+<ul>
+<li><strong>插件钩子</strong> = 后厨的“质检员”和“调度员”，在备料前后插一脚做检查或改流程。</li>
+</ul>
+<p>技术定义上，pytest 的 fixture 是一个<strong>带依赖声明的惰性求值缓存系统 + 一个基于拓扑排序的装配器 + 一套可扩展的钩子协议</strong>。三者叠加，才有了“写个函数名就能自动注入”的魔法。</p>
+<p>关键组件关系如下：</p>
+<div class="mermaid">
+graph TD
+    A[测试函数 test_xxx] -->|声明依赖| B[FixtureRequest]
+    B -->|解析参数名| C[FixtureDef 集合]
+    C -->|构建依赖图| D[拓扑排序]
+    D -->|按 scope 分组| E[缓存字典 _fixture_cache]
+    E -->|执行 fixture 函数| F[FixtureDef.execute]
+    F -->|钩子介入| G[pytest_fixture_setup]
+    G -->|可被插件包装| H[自定义插件]
+    F -->|yield 型| I[setup / teardown 两阶段]
+    I -->|逆序清理| J[finalizer 栈]
+</div>
+<p>这张图是全文的骨架。接下来我们逐层拆。</p>
+<hr>
+<h2 id="源码-原理深度分析"><a href="#源码-原理深度分析" class="headerlink" title="源码/原理深度分析"></a>源码/原理深度分析</h2>
+<h3 id="第一层-测试函数调用时-pytest-怎么-找到-fixture"><a href="#第一层-测试函数调用时-pytest-怎么-找到-fixture" class="headerlink" title="第一层：测试函数调用时，pytest 怎么“找到” fixture"></a>第一层：测试函数调用时，pytest 怎么“找到” fixture</h3>
+<p>很多人以为 fixture 是按名字匹配的“魔法注入”。实际上 pytest 走的是<strong>参数名 → FixtureDef 的显式查找 + 可见性链</strong>。</p>
+<p>核心入口在 <code>_pytest/fixtures.py</code> 的 <code>FixtureManager</code>（老版本叫 <code>FixtureManager</code>，新版本拆成了 <code>FixtureManager</code> 和 <code>FixtureDef</code>）。当一个测试函数被收集后，<code>pytest_runtest_setup</code> 会走到 <code>FixtureRequest._fillfixtures()</code>：</p>
+<figure class="highlight python"><pre><code class="language-python"># 简化自 _pytest/fixtures.py
+class FixtureRequest:
+    def _fillfixtures(self) -&gt; None:
+        item = self._pyfuncitem
+        fixturenames = getattr(item, &quot;fixturenames&quot;, None)
+        # fixturenames 是收集阶段就算好的，按依赖顺序排列
+        for argname in fixturenames:
+            if argname not in item.funcargs:
+                item.funcargs[argname] = self.getfixturevalue(argname)</code></pre></figure>
+<p>注意 <code>fixturenames</code> 这个属性——它<strong>不是运行时算的</strong>，而是在收集阶段就由 <code>FuncFixtureInfo</code> 计算好了。计算逻辑大致是：遍历测试函数的 <code>signature.parameters</code>，对每个参数名去 <code>FixtureManager</code> 里查 <code>FixtureDef</code>，如果查到就把它的依赖也递归加进来，最后做一次拓扑排序。</p>
+<p>这里有个非常容易踩的坑：<strong>fixture 的可见性是由“定义位置”决定的，不是由“导入位置”决定的</strong>。你 <code>from other_module import my_fixture</code> 是没用的，pytest 只认 <code>conftest.py</code>、测试文件本身、以及插件里通过 <code>pytest_plugins</code> 注册的 fixture。这就是为什么很多人在多项目里复制 <code>conftest.py</code>——因为 fixture 不能像普通模块那样被 import 复用。</p>
+<p>更深的细节：<code>FixtureManager.getfixturedefs(argname, nodeid)</code> 会沿 <code>nodeid</code> 向上查找，把 <code>conftest.py</code> 的层级链和插件注册的 fixture 都汇总成一个有序列表，<strong>后面的覆盖前面的</strong>。所以 fixture 的“覆盖”语义是“就近覆盖”，跟 Python 的 MRO 很像，但方向相反（子目录覆盖父目录）。</p>
+<h3 id="第二层-缓存与作用域-为什么你的-fixture-只跑了一次"><a href="#第二层-缓存与作用域-为什么你的-fixture-只跑了一次" class="headerlink" title="第二层：缓存与作用域——为什么你的 fixture 只跑了一次"></a>第二层：缓存与作用域——为什么你的 fixture 只跑了一次</h3>
+<p><code>FixtureDef</code> 的核心是 <code>execute</code> 方法，它维护一个 <code>cached_result</code> 元组 <code>(value, cache_key)</code>。是否命中缓存，取决于 <strong>cache_key</strong>，而 cache_key 由 scope 决定：</p>
+<ul>
+<li><code>function</code>：cache_key 是当前测试项；</li>
+</ul>
+<ul>
+<li><code>class</code>：cache_key 是当前测试类；</li>
+</ul>
+<ul>
+<li><code>module</code> / <code>package</code> / <code>session</code>：cache_key 是对应节点。</li>
+</ul>
+<p>源码里有一个 <code>_get_active_fixturedef</code> 方法，逻辑是：先查 <code>self._arg2fixturedefs</code>，拿到 FixtureDef 链；再对每个 FixtureDef 检查 <code>cached_result</code> 是否有效；有效就直接返回，无效就 <code>execute</code>。</p>
+<p><code>execute</code> 的关键片段（简化）：</p>
+<figure class="highlight python"><pre><code class="language-python">def execute(self, request, kwargs):
+    # 1. 计算 cache key
+    cache_key = self.cache_key(request)
+    # 2. 尝试命中已有缓存
+    if self.cached_result is not None:
+        cache_key = self.cached_result[1]
+        if self.cached_result[1] == cache_key:
+            return self.cached_result[0]
+    # 3. 执行 fixture 函数（可能走 hook 包装）
+    result = call_fixture_func(fixturefunc, request, kwargs)
+    # 4. yield 型 fixture：注册 finalizer
+    if isinstance(result, GeneratorType):
+        finalizer = functools.partial(_teardown_yield_fixture, fixturefunc, result)
+        request.addfinalizer(finalizer)
+        result = next(result)  # 取 yield 出去的值
+    self.cached_result = (result, cache_key)
+    return result</code></pre></figure>
+<p>这里有两个真正的高级点：</p>
+<p><strong>其一，<code>call_fixture_func</code> 其实不是一个普通函数调用，它被 <code>pytest_fixture_setup</code> 钩子包装了。</strong> 也就是说，插件可以在 fixture 函数真正执行前后插入逻辑——这是后面写插件的关键抓手。</p>
+<p><strong>其二，yield fixture 的 teardown 是挂在 <code>request.addfinalizer</code> 上的，而 finalizer 的执行是 LIFO 栈。</strong> 所以 fixture 的清理顺序，严格是依赖图的逆拓扑序。如果你在 <code>session</code> 级 fixture 里创建了连接池，在 <code>function</code> 级 fixture 里拿了连接，那么清理时一定是先还连接、再关池子。这个顺序<strong>不是靠人肉保证的，是拓扑排序 + 栈自动保证的</strong>——这是 pytest 设计里最优雅的部分之一。</p>
+<h3 id="第三层-插件钩子-pytest-函数到底在哪被调用"><a href="#第三层-插件钩子-pytest-函数到底在哪被调用" class="headerlink" title="第三层：插件钩子——<code>pytest_*</code> 函数到底在哪被调用"></a>第三层：插件钩子——<code>pytest_*</code> 函数到底在哪被调用</h3>
+<p>pytest 插件本质上就是<strong>实现了一组 <code>pytest_*</code> 命名约定的钩子函数</strong>。<code>pluggy</code> 负责收集、排序、调用。和 fixture 相关的关键钩子有：</p>
+<table>
+<thead>
+<tr>
+<th>钩子</th>
+<th>时机</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>pytest_fixture_setup</code></td>
+<td>每个 fixture 执行前</td>
+<td>包装 fixture、注入监控、改写返回值</td>
+</tr><tr>
+<td><code>pytest_collection_modifyitems</code></td>
+<td>收集完成后</td>
+<td>给测试打标记、动态跳过</td>
+</tr><tr>
+<td><code>pytest_runtest_setup</code></td>
+<td>每个测试 setup 前</td>
+<td>全局前置检查</td>
+</tr><tr>
+<td><code>pytest_configure</code></td>
+<td>插件加载时</td>
+<td>注册 mark、读取配置</td>
+</tr><tr>
+<td><code>pytest_addoption</code></td>
+<td>命令行解析时</td>
+<td>新增命令行参数</td>
+</tr></tbody></table>
+<p><code>pytest_fixture_setup</code> 的签名是 <code>(fixturedef, request) -> result</code>，它是一个 <code>firstresult=True</code> 的钩子——<strong>第一个返回非 None 的插件实现会“吃掉”这次调用</strong>。这既是威力也是坑：如果你的插件返回了值，pytest 自带的默认实现就不会跑了，fixture 函数本身可能根本没执行。正确姿势是<strong>调用 <code>hookwrapper</code> 或者用 <code>hookimpl(wrapper=True)</code></strong>，在 <code>yield</code> 前后做环绕，而不是直接返回。</p>
+<p>pluggy 的 wrapper 语义是：</p>
+<figure class="highlight python"><pre><code class="language-python">@pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(self, fixturedef, request):
+    # 前置逻辑
+    result = yield  # 把控制权交给内层实现（pytest 默认执行 fixture）
+    # 后置逻辑
+    return result  # 可以修改后再返回</code></pre></figure>
+<p>这跟装饰器很像，但它是<strong>跨插件</strong>的装饰器，多个插件可以层层包裹，执行顺序由 <code>tryfirst</code> / <code>trylast</code> 控制。这个设计让“给所有 fixture 统一加超时”这类需求变得非常干净。</p>
+<h3 id="第四层-异步-fixture-的特殊性"><a href="#第四层-异步-fixture-的特殊性" class="headerlink" title="第四层：异步 fixture 的特殊性"></a>第四层：异步 fixture 的特殊性</h3>
+<p><code>pytest-asyncio</code> 的实现本质上就是注册了一个 <code>pytest_fixture_setup</code> 的 wrapper，检测 fixture 是否是 <code>async def</code>，如果是就在事件循环里跑。它的核心坑在于<strong>事件循环的作用域必须和 fixture 的 scope 对齐</strong>：一个 <code>session</code> 级 async fixture 必须跑在 <code>session</code> 级 loop 上，否则就会出现引言里那个 <code>Event loop is closed</code>。</p>
+<p>理解到这一层，你就明白为什么官方文档一直强调“async fixture 的 loop scope 要显式配置”——因为 pytest 的 fixture 缓存和事件循环的生命周期是<strong>两套独立的生命周期系统</strong>，必须手动对齐。</p>
+<hr>
+<h2 id="实战代码-三个完整可运行的插件-fixture"><a href="#实战代码-三个完整可运行的插件-fixture" class="headerlink" title="实战代码：三个完整可运行的插件/fixture"></a>实战代码：三个完整可运行的插件/fixture</h2>
+<p>下面三个例子都可以直接放进项目跑。第一个是<strong>自定义 fixture 依赖注入（带类型安全）</strong>，第二个是<strong>一个真正的 pytest 插件（包装所有 fixture 做耗时监控）</strong>，第三个是<strong>异步 fixture + 事件循环作用域对齐的完整方案</strong>。</p>
+<h3 id="示例一-类型安全的自定义-fixture-依赖链"><a href="#示例一-类型安全的自定义-fixture-依赖链" class="headerlink" title="示例一：类型安全的自定义 fixture 依赖链"></a>示例一：类型安全的自定义 fixture 依赖链</h3>
+<p>目标：给 FastAPI 项目写一套 <code>TestClient</code> 生命周期管理，并演示 fixture 依赖链、yield teardown、以及参数化。</p>
+<figure class="highlight python"><pre><code class="language-python"># conftest.py
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from typing import Generator
+
+# 应用工厂：注意这是普通函数，不是 fixture
+def create_app() -&gt; FastAPI:
+    app = FastAPI()
+
+    @app.get(&quot;/health&quot;)
+    def health():
+        return {&quot;status&quot;: &quot;ok&quot;}
+
+    @app.get(&quot;/items/{item_id}&quot;)
+    def get_item(item_id: int):
+        return {&quot;item_id&quot;: item_id, &quot;name&quot;: f&quot;item-{item_id}&quot;}
+
+    return app
+
+
+@pytest.fixture(scope=&quot;session&quot;)
+def app() -&gt; FastAPI:
+    &quot;&quot;&quot;session 级：整个测试会话只创建一个 app 实例。&quot;&quot;&quot;
+    return create_app()
+
+
+@pytest.fixture(scope=&quot;session&quot;)
+def client(app: FastAPI) -&gt; Generator[TestClient, None, None]:
+    &quot;&quot;&quot;
+    session 级 TestClient。
+    yield 之前是 setup，yield 之后是 teardown。
+    teardown 会被 pytest 自动挂到 finalizer 栈，按逆拓扑序执行。
+    &quot;&quot;&quot;
+    with TestClient(app) as c:
+        yield c
+    # 离开 with 块时触发 lifespan shutdown
+    print(&quot;\n[teardown] TestClient closed&quot;)
+
+
+@pytest.fixture
+def item_id() -&gt; int:
+    &quot;&quot;&quot;function 级，可被测试直接覆盖。&quot;&quot;&quot;
+    return 42
+
+
+def test_health(client: TestClient):
+    resp = client.get(&quot;/health&quot;)
+    assert resp.status_code == 200
+    assert resp.json() == {&quot;status&quot;: &quot;ok&quot;}
+
+
+def test_get_item(client: TestClient, item_id: int):
+    resp = client.get(f&quot;/items/{item_id}&quot;)
+    assert resp.status_code == 200
+    assert resp.json()[&quot;item_id&quot;] == item_id</code></pre></figure>
+<p><strong>这里的关键点</strong>：<code>client</code> 依赖 <code>app</code>，而 <code>app</code> 是 session 级，<code>client</code> 也是 session 级——scope 匹配，不会有“session fixture 依赖 function fixture”的非法依赖。如果你把 <code>client</code> 改成 function 级却依赖 session 级 <code>app</code>，pytest 会报 <code>ScopeMismatch</code>。这个报错其实就是它帮你守住了依赖图的合法性。</p>
+<h3 id="示例二-一个真正的-pytest-插件-统一给所有-fixture-加耗时监控"><a href="#示例二-一个真正的-pytest-插件-统一给所有-fixture-加耗时监控" class="headerlink" title="示例二：一个真正的 pytest 插件——统一给所有 fixture 加耗时监控"></a>示例二：一个真正的 pytest 插件——统一给所有 fixture 加耗时监控</h3>
+<p>目标：写一个可安装的插件，通过 <code>pytest_fixture_setup</code> 的 wrapper 钩子，记录每个 fixture 的执行耗时，超过阈值就告警。</p>
+<figure class="highlight python"><pre><code class="language-python"># pytest_fixture_timer.py
+import time
+import pytest
+from _pytest.fixtures import FixtureDef, SubRequest
+
+# 保存每次 fixture 的耗时，供报告插件读取
+_TIMINGS: dict[str, list[float]] = {}
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        &quot;--fixture-timer-threshold&quot;,
+        action=&quot;store&quot;,
+        default=0.5,
+        type=float,
+        help=&quot;fixture 耗时超过该秒数则打印告警&quot;,
+    )
+
+
+def pytest_configure(config):
+    # 注册一个 marker，方便筛选
+    config.addinivalue_line(&quot;markers&quot;, &quot;fixture_timer: fixture 耗时监控已启用&quot;)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(fixturedef: FixtureDef, request: SubRequest):
+    &quot;&quot;&quot;
+    wrapper 钩子：yield 之前是前置，yield 之后是后置。
+    注意：必须 return result，否则会吃掉内层返回值。
+    &quot;&quot;&quot;
+    start = time.perf_counter()
+    try:
+        result = yield  # 控制权交给内层（pytest 默认执行 fixture）
+        return result
+    finally:
+        elapsed = time.perf_counter() - start
+        name = fixturedef.argname
+        _TIMINGS.setdefault(name, []).append(elapsed)
+
+        threshold = request.config.getoption(&quot;--fixture-timer-threshold&quot;)
+        if elapsed &gt; threshold:
+            print(
+                f&quot;\n[fixture-timer] WARNING: fixture &#x27;{name}&#x27; &quot;
+                f&quot;took {elapsed:.3f}s (threshold {threshold}s)&quot;
+            )
+
+
+def pytest_terminal_summary(terminalreporter):
+    if not _TIMINGS:
+        return
+    terminalreporter.write_sep(&quot;=&quot;, &quot;fixture 耗时 Top 10&quot;)
+    ranked = sorted(
+        _TIMINGS.items(),
+        key=lambda kv: sum(kv[1]) / len(kv[1]),
+        reverse=True,
+    )[:10]
+    for name, times in ranked:
+        avg = sum(times) / len(times)
+        total = sum(times)
+        terminalreporter.write_line(
+            f&quot;{name:30s} count={len(times):4d} avg={avg:.3f}s total={total:.3f}s&quot;
+        )</code></pre></figure>
+<p><strong>用法</strong>：把文件放进项目根目录，并在 <code>conftest.py</code> 里加 <code>pytest_plugins = ["pytest_fixture_timer"]</code>，或者把它打包成 <code>pip install -e .</code> 的插件（在 <code>pyproject.toml</code> 里声明 <code>[project.entry-points.pytest11]</code>）。</p>
+<p><strong>为什么用 wrapper 而不是普通 hookimpl</strong>：普通 <code>hookimpl</code> 是 <code>firstresult=True</code>，一旦你的实现返回了非 None，pytest 默认的 fixture 执行就被短路了。wrapper 是环绕语义，<code>yield</code> 之后内层已经执行完，你拿到的 <code>result</code> 才是 fixture 的真实返回值。这是写“增强型插件”的标准姿势。</p>
+<h3 id="示例三-异步-fixture-事件循环作用域对齐-Django-asyncpg-场景"><a href="#示例三-异步-fixture-事件循环作用域对齐-Django-asyncpg-场景" class="headerlink" title="示例三：异步 fixture + 事件循环作用域对齐（Django/asyncpg 场景）"></a>示例三：异步 fixture + 事件循环作用域对齐（Django/asyncpg 场景）</h3>
+<p>目标：解决引言里的那个 bug——异步 fixture 必须跑在正确作用域的 loop 上。</p>
+<figure class="highlight python"><pre><code class="language-python"># conftest.py
+import asyncio
+import pytest
+import pytest_asyncio
+import asyncpg
+
+
+@pytest.fixture(scope=&quot;session&quot;)
+def event_loop():
+    &quot;&quot;&quot;
+    覆盖 pytest-asyncio 默认的 function 级 event_loop。
+    必须显式给一个 session 级 loop，才能让 session 级 async fixture 正常工作。
+    &quot;&quot;&quot;
+    loop = asyncio.new_event_loop()
+    yield loop
+    loop.close()
+
+
+@pytest_asyncio.fixture(scope=&quot;session&quot;)
+async def db_pool(event_loop):
+    &quot;&quot;&quot;
+    session 级连接池。注意用 pytest_asyncio.fixture 而不是 pytest.fixture，
+    否则 pytest-asyncio 不会帮你把 async 函数跑在 loop 上。
+    &quot;&quot;&quot;
+    pool = await asyncpg.create_pool(
+        dsn=&quot;postgresql://test:test@localhost:5432/testdb&quot;,
+        min_size=1,
+        max_size=5,
+    )
+    yield pool
+    await pool.close()
+
+
+@pytest_asyncio.fixture
+async def db_conn(db_pool):
+    &quot;&quot;&quot;function 级连接，从 session 级池子里取。&quot;&quot;&quot;
+    async with db_pool.acquire() as conn:
+        yield conn
+    # async with 退出时自动归还连接
+
+
+@pytest.mark.asyncio
+async def test_insert_and_query(db_conn):
+    await db_conn.execute(&quot;TRUNCATE users RESTART IDENTITY&quot;)
+    await db_conn.execute(&quot;INSERT INTO users(name) VALUES ($1)&quot;, &quot;alice&quot;)
+    row = await db_conn.fetchrow(&quot;SELECT name FROM users WHERE name=$1&quot;, &quot;alice&quot;)
+    assert row[&quot;name&quot;] == &quot;alice&quot;</code></pre></figure>
+<p><strong>这里的关键坑</strong>：<code>pytest_asyncio.fixture</code> 和 <code>pytest.fixture</code> 在 async 场景下<strong>不能混用</strong>。前者会注册正确的 <code>pytest_fixture_setup</code> wrapper，保证 fixture 跑在 <code>event_loop</code> 上；后者会把 async 函数当成普通对象返回，你拿到的其实是一个 coroutine 对象，而不是它的结果。这就是引言里那个 bug 的根因。</p>
+<p>另外，<code>event_loop</code> 被覆盖成 session 级后，所有 function 级 async fixture 也会共享这个 loop——<strong>这对 asyncpg 是安全的</strong>（连接池本身跨 loop 共享没问题），但如果你的 fixture 内部有 <code>asyncio.Lock</code> 之类的 loop 绑定对象，就要小心。这时候更推荐用 <code>pytest-asyncio</code> 新版（0.23+）的 <code>loop_scope</code> 参数，按 fixture 粒度指定 loop，而不是全局覆盖 <code>event_loop</code>。</p>
+<hr>
+<h2 id="方案对比-pytest-fixture-vs-其他-依赖注入-方案"><a href="#方案对比-pytest-fixture-vs-其他-依赖注入-方案" class="headerlink" title="方案对比：pytest fixture vs 其他“依赖注入”方案"></a>方案对比：pytest fixture vs 其他“依赖注入”方案</h2>
+<p>很多人会把 pytest fixture 和 Spring 的 DI、或 <code>dependency-injector</code> 这类库做类比。它们确实都是“声明依赖、自动装配”，但设计目标完全不同。对比一下：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>pytest fixture</th>
+<th>Spring DI</th>
+<th>dependency-injector</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>生命周期</td>
+<td>按测试项/类/模块/会话，缓存 + 逆序清理</td>
+<td>单例/原型，容器管理</td>
+<td>单例/工厂，显式配置</td>
+</tr><tr>
+<td>依赖声明</td>
+<td>函数参数名（隐式）</td>
+<td>注解/XML（显式）</td>
+<td>构造参数（显式）</td>
+</tr><tr>
+<td>覆盖机制</td>
+<td>就近覆盖（conftest 层级）</td>
+<td>profile/qualifier</td>
+<td>override provider</td>
+</tr><tr>
+<td>扩展点</td>
+<td>pluggy 钩子</td>
+<td>BeanPostProcessor</td>
+<td>provider 装饰</td>
+</tr><tr>
+<td>适用场景</td>
+<td><strong>测试装配</strong></td>
+<td>生产运行时</td>
+<td>生产运行时</td>
+</tr><tr>
+<td>坑</td>
+<td>可见性靠 conftest 层级，不能 import</td>
+<td>循环依赖、启动慢</td>
+<td>配置冗长</td>
+</tr></tbody></table>
+<p><strong>结论</strong>：pytest fixture 是<strong>为测试场景高度特化</strong>的 DI——它的缓存策略、清理顺序、参数化支持，都是围绕“测试可重复、可隔离”设计的。不要试图把它当成生产级 DI 容器用；反过来，也不要把 Spring 那套“全局单例注入”思维带进 fixture，否则就会出现“fixture 之间偷偷共享可变状态”的经典 bug。</p>
+<p>另一个对比维度是<strong>插件机制</strong>：pytest 的 pluggy 是“钩子 + wrapper + firstresult”三件套，比 Django 的 signal（只有通知，不能改返回值）和 Flask 的 <code>before_request</code>（只有请求级）都更通用。这也是为什么 pytest 的生态能长出 <code>pytest-cov</code>、<code>pytest-xdist</code>、<code>pytest-benchmark</code> 这么多重量级插件——因为钩子协议足够细，且允许多层包裹。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p><strong>1. fixture 的 scope 要“够用就好，不要贪大”。</strong> session 级 fixture 省时间，但一旦它持有可变状态（比如一个被测试改过的全局 dict），就会造成测试间污染。经验法则：<strong>能 function 就 function，只有“创建成本高且只读”的才升到 session</strong>（连接池、app 实例、Docker 容器）。</p>
+<p><strong>2. yield fixture 的 teardown 必须放在 <code>finally</code> 或 <code>with</code> 里。</strong> 如果 setup 中途抛异常，yield 之后的代码不会执行，资源会泄漏。正确写法是 <code>try: ... yield ... finally: cleanup()</code>，或者直接用 <code>with</code> / <code>async with</code> 上下文管理器。</p>
+<p><strong>3. 不要用 <code>pytest.fixture</code> 装饰 <code>async def</code>。</strong> 用 <code>pytest_asyncio.fixture</code>，并显式对齐 <code>loop_scope</code>。这是 async 项目里最高频的 bug 来源。</p>
+<p><strong>4. fixture 名字要带业务语义，不要叫 <code>data</code> / <code>helper</code>。</strong> 因为 fixture 是隐式注入的，名字就是接口契约。<code>db_session</code> 比 <code>conn</code> 好，<code>authenticated_client</code> 比 <code>client2</code> 好。</p>
+<p><strong>5. 写插件时优先用 <code>wrapper=True</code>，慎用 <code>firstresult</code> 钩子。</strong> 直接返回会在不知不觉中短路 pytest 默认行为，排查起来极其痛苦。</p>
+<p><strong>6. 参数化 fixture 时注意 <code>indirect</code> 的语义。</strong> <code>@pytest.mark.parametrize("db_session", [...], indirect=True)</code> 是把参数传给 fixture 而不是测试函数，这个区别很多人第一次用会懵。</p>
+<p><strong>7. 不要跨项目 import conftest。</strong> fixture 的可见性由 conftest 层级决定，跨项目复用请打包成插件（entry point <code>pytest11</code>），而不是 <code>from xxx.conftest import ...</code>。</p>
+<p><strong>8. 用 <code>pytest --fixtures</code> 和 <code>--setup-plan</code> 调试。</strong> 前者列出所有可用 fixture 及其 scope，后者打印 setup/teardown 的完整计划——比在代码里加 print 高效得多。</p>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头那个 <code>Event loop is closed</code> 的 bug。它的本质不是某一行代码写错，而是<strong>团队没有建立“fixture 是一张有作用域的依赖图 + 一套可被插件包装的执行链”这个心智模型</strong>。</p>
+<p>本文拆了四层：</p>
+<ul>
+<li><strong>调用链</strong>：测试函数参数名 → <code>fixturenames</code>（收集期算好）→ <code>FixtureDef</code> 查找 → 拓扑排序；</li>
+</ul>
+<ul>
+<li><strong>缓存与作用域</strong>：<code>cached_result</code> + <code>cache_key</code> 决定 fixture 跑几次，finalizer 栈保证逆序清理；</li>
+</ul>
+<ul>
+<li><strong>插件钩子</strong>：<code>pytest_fixture_setup</code> 是 fixture 执行的唯一入口，wrapper 语义让“增强而不破坏”成为可能；</li>
+</ul>
+<ul>
+<li><strong>异步特殊性</strong>：fixture 缓存和事件循环是两套生命周期，必须显式对齐。</li>
+</ul>
+<p>延伸思考两个方向。其一，<strong>fixture 的依赖图其实可以做静态分析</strong>——比如写个工具扫描所有 fixture 的 scope 依赖，提前发现 <code>ScopeMismatch</code> 和潜在的状态污染，这比运行时踩坑强得多。其二，<strong>插件生态的边界在哪</strong>——<code>pytest_fixture_setup</code> 能包装一切，但过度包装会让测试行为变得不可预测；好的插件应该像好的中间件，<strong>默认透明，只在需要时显式开启</strong>。</p>
+<p>如果你只带走一句话：<strong>fixture 不是“自动注入的变量”，而是一条有拓扑序、有缓存、可被插件环绕的装配线。理解这条线，你写的每一个 fixture 和插件，都会从“能跑”变成“可维护”。</strong></p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
