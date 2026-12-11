@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>从"能聊"到"能干活"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层 | 小曾博客</title>
+  <meta name="description" content="从\"能聊\"到\"能干活\"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层 引言 先说一个我在真实项目里踩过的坑。 去年我们给一家制造业客户做质检助手，需求听起来很朴素：工人拍一张产品照片，Agent 判断有没有瑕疵，如果有，自动在 MES 系统里开一张返修单。演示阶段一切顺利——LLM 看图、给结论、调 API，Demo 跑得飞起。上线第一周就翻车了：工人拍的照">
+  <meta name="keywords" content="ai,agent,llm,langchain,langgraph,multi-agent,mcp,autogen">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="从"能聊"到"能干活"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层">
+  <meta name="twitter:description" content="从\"能聊\"到\"能干活\"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层 引言 先说一个我在真实项目里踩过的坑。 去年我们给一家制造业客户做质检助手，需求听起来很朴素：工人拍一张产品照片，Agent 判断有没有瑕疵，如果有，自动在 MES 系统里开一张返修单。演示阶段一切顺利——LLM 看图、给结论、调 API，Demo 跑得飞起。上线第一周就翻车了：工人拍的照">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8836">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="从"能聊"到"能干活"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="从\"能聊\"到\"能干活\"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层 引言 先说一个我在真实项目里踩过的坑。 去年我们给一家制造业客户做质检助手，需求听起来很朴素：工人拍一张产品照片，Agent 判断有没有瑕疵，如果有，自动在 MES 系统里开一张返修单。演示阶段一切顺利——LLM 看图、给结论、调 API，Demo 跑得飞起。上线第一周就翻车了：工人拍的照">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8836">
+  <meta property="article:published_time" content="2026-12-11T12:58:43.000Z">
+  <meta property="article:modified_time" content="2026-12-11T12:58:43.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#从-能聊-到-能干活-拆解多模态-Agent-的感知-行动闭环-为什么-90-的实现都卡在工具编排这一层"><span class="toc-text">从"能聊"到"能干活"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-把-Agent-想象成一个-带眼睛的餐厅服务员"><span class="toc-text">核心概念：把 Agent 想象成一个"带眼睛的餐厅服务员"</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析"><span class="toc-text">源码/原理深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-多模态消息在框架底层到底长什么样"><span class="toc-text">1. 多模态消息在框架底层到底长什么样</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-图像-token-的计费与上下文窗口-这是你成本失控的元凶"><span class="toc-text">2. 图像 token 的计费与上下文窗口——这是你成本失控的元凶</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-工具编排的状态机-为什么-prompt-里的-if-else-会崩"><span class="toc-text">3. 工具编排的状态机：为什么 prompt 里的"if-else"会崩</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例一-多模态消息的最小完整闭环-含图像预处理"><span class="toc-text">示例一：多模态消息的最小完整闭环（含图像预处理）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例二-LangGraph-状态机-把-验证失败回退-变成图结构"><span class="toc-text">示例二：LangGraph 状态机——把"验证失败回退"变成图结构</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例三-MCP-工具-Human-in-the-loop-的完整可运行骨架"><span class="toc-text">示例三：MCP 工具 + Human-in-the-loop 的完整可运行骨架</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-三条主流技术路线的取舍"><span class="toc-text">方案对比：三条主流技术路线的取舍</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8836)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">从"能聊"到"能干活"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-11"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-11</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-11"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-11</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">ai-agent</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="从-能聊-到-能干活-拆解多模态-Agent-的感知-行动闭环-为什么-90-的实现都卡在工具编排这一层"><a href="#从-能聊-到-能干活-拆解多模态-Agent-的感知-行动闭环-为什么-90-的实现都卡在工具编排这一层" class="headerlink" title="从"能聊"到"能干活"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层"></a>从"能聊"到"能干活"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>先说一个我在真实项目里踩过的坑。</p>
+<p>去年我们给一家制造业客户做质检助手，需求听起来很朴素：工人拍一张产品照片，Agent 判断有没有瑕疵，如果有，自动在 MES 系统里开一张返修单。演示阶段一切顺利——LLM 看图、给结论、调 API，Demo 跑得飞起。上线第一周就翻车了：工人拍的照片有反光的、有拍歪的、有手抖糊掉的，模型给出的判断时对时错，更致命的是，它偶尔会在"还没看清楚"的情况下就直接调用了开单接口，把一条正常产品登记成了返修。</p>
+<p>问题的本质不是模型不够强，而是我们把 Agent 当成了一个"会说话的图像分类器"。真正的多模态 Agent 不是一个 <code>image -> text -> tool_call</code> 的线性管道，而是一个<strong>感知、推理、行动、验证</strong>反复交织的闭环系统。它要能看懂图（视觉感知）、听懂话（多模态指令理解）、会操作（工具调用与环境交互），还要能在"看不准"的时候主动追问、主动验证，而不是硬着头皮往下走。</p>
+<p>这篇文章我想把这套闭环拆开讲透。面向的是有 3-5 年经验、已经用 LangChain/LangGraph 搭过单模态 Agent 的工程师——我们不谈"什么是 Agent"，直接进入多模态场景下那些真正会让你翻车的工程细节：多模态消息在框架底层是怎么编码的、图像 token 怎么算、工具编排的状态机怎么设计、什么时候该让 Agent "停下来问一句"。</p>
+<hr>
+<h2 id="核心概念-把-Agent-想象成一个-带眼睛的餐厅服务员"><a href="#核心概念-把-Agent-想象成一个-带眼睛的餐厅服务员" class="headerlink" title="核心概念：把 Agent 想象成一个"带眼睛的餐厅服务员""></a>核心概念：把 Agent 想象成一个"带眼睛的餐厅服务员"</h2>
+<p>先用一个生活化的类比把整件事串起来。</p>
+<p>你去一家餐厅，服务员（Agent）的工作流程是这样的：</p>
+<ul>
+<li><strong>看</strong>：客人指着菜单上的图片说"我要这个"——服务员得看懂图片（视觉感知）；</li>
+</ul>
+<ul>
+<li><strong>听</strong>：客人补充"不要辣、多放香菜"——服务员得听懂语音/文字指令（多模态理解）；</li>
+</ul>
+<ul>
+<li><strong>想</strong>：结合"图片指的那道菜"和"口头补充的要求"，判断后厨能不能做（推理与规划）；</li>
+</ul>
+<ul>
+<li><strong>做</strong>：走到后厨下单，或者发现这道菜今天卖完了，回来跟客人确认换一道（工具调用与环境交互）；</li>
+</ul>
+<ul>
+<li><strong>验</strong>：菜端上来后瞄一眼，确认没上错桌（结果验证）。</li>
+</ul>
+<p>一个只会"看图说话"的模型，相当于一个只负责念菜单的服务员——它能告诉你图片里是什么，但它不会下单、不会确认、不会在你点错的时候提醒你。而多模态 Agent 的价值，恰恰在于把"看/听"和"做/验"接成一个闭环。</p>
+<p>技术上，这套闭环对应四个可拆解的能力层：</p>
+<table>
+<thead>
+<tr>
+<th>能力层</th>
+<th>技术载体</th>
+<th>典型实现</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>感知层</td>
+<td>视觉编码器 + 多模态 LLM</td>
+<td>GPT-4o / Claude / Qwen-VL / 本地 VLM</td>
+</tr><tr>
+<td>理解层</td>
+<td>多模态消息编排</td>
+<td><code>HumanMessage</code> 携带 <code>image_url</code> / base64</td>
+</tr><tr>
+<td>行动层</td>
+<td>工具调用（Function Calling / MCP）</td>
+<td>LangGraph 节点 + ToolNode</td>
+</tr><tr>
+<td>验证层</td>
+<td>状态机 + 反思/重试</td>
+<td>条件边、Human-in-the-loop</td>
+</tr></tbody></table>
+<p>关键洞察：<strong>这四层不是串行的，而是循环的</strong>。感知不准要回到感知，行动前要验证，验证失败要重新规划。这个"循环"正是 LangGraph 这类图编排框架存在的意义——用状态图把循环显式建模出来，而不是靠 prompt 里写"如果看不清就再问一次"这种玄学。</p>
+<p>下面是这个闭环的整体架构：</p>
+<div class="mermaid">
+graph TD
+    U[用户输入: 图像+语音/文本] --> P[感知层: 图像预处理+视觉编码]
+    P --> M[理解层: 多模态消息组装]
+    M --> R[推理层: LLM 规划]
+    R --> D{是否需要更多信息?}
+    D -->|看不清/指令模糊| Q[主动追问 Human-in-the-loop]
+    Q --> U
+    D -->|信息充分| T[行动层: 工具调用]
+    T --> V{结果验证}
+    V -->|失败| R
+    V -->|成功| O[输出结果]
+    T -.MCP协议.-> EXT[外部系统: MES/数据库/浏览器]
+</div>
+<hr>
+<h2 id="源码-原理深度分析"><a href="#源码-原理深度分析" class="headerlink" title="源码/原理深度分析"></a>源码/原理深度分析</h2>
+<h3 id="1-多模态消息在框架底层到底长什么样"><a href="#1-多模态消息在框架底层到底长什么样" class="headerlink" title="1. 多模态消息在框架底层到底长什么样"></a>1. 多模态消息在框架底层到底长什么样</h3>
+<p>很多人以为"给 LLM 传图片"是个黑盒，其实不同框架的编码方式差异极大，理解它才能避开"为什么我的图片传进去模型说看不到"这类问题。</p>
+<p>以 LangChain 的 <code>HumanMessage</code> 为例，多模态内容是一个 <strong>content block 列表</strong>，而不是一个字符串。源码层面（<code>langchain_core/messages/human.py</code> 附近）它本质是把 <code>content</code> 字段从 <code>str</code> 放宽为 <code>Union[str, list[dict]]</code>，每个 dict 是一个内容块：</p>
+<figure class="highlight python"><pre><code class="language-python"># 多模态消息的底层结构（简化示意）
+HumanMessage(content=[
+    {&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: &quot;这张图里的产品有瑕疵吗？&quot;},
+    {&quot;type&quot;: &quot;image_url&quot;, &quot;image_url&quot;: {&quot;url&quot;: &quot;data:image/jpeg;base64,/9j/4AAQ...&quot;}},
+])</code></pre></figure>
+<p>这里有个<strong>极易踩的坑</strong>：<code>image_url</code> 这个字段名有历史包袱——它既接受真正的 http URL，也接受 <code>data:</code> 开头的 base64 data URI。当你在本地跑一个私有 VLM（比如 Qwen-VL 通过 vLLM 部署）时，很多推理后端<strong>不支持 http URL 拉图</strong>，只认 base64。如果你的代码里图省事传了公网 URL，在 OpenAI 上能跑，换到本地就静默失败或报 400。</p>
+<h3 id="2-图像-token-的计费与上下文窗口-这是你成本失控的元凶"><a href="#2-图像-token-的计费与上下文窗口-这是你成本失控的元凶" class="headerlink" title="2. 图像 token 的计费与上下文窗口——这是你成本失控的元凶"></a>2. 图像 token 的计费与上下文窗口——这是你成本失控的元凶</h3>
+<p>视觉模型不是"免费看图"的。OpenAI 的视觉计费逻辑（<code>gpt-4o</code> 系列）大致是：把图片按 512×512 切成若干 tile，每个 tile 消耗固定 token 数，再加一个 base token。源码级的理解是——<strong>图片的 token 消耗和分辨率强相关，和你传的 base64 字符串长度无关</strong>。</p>
+<p>这意味着一个常见误区：有人为了"保证清晰度"传 4K 原图，结果单张图吃掉 1000+ token，一个 10 轮对话下来账单爆炸。正确做法是在<strong>感知层做预处理</strong>：质检场景下，把图缩放到长边 1024 左右通常就够，既保住细节又控住成本。这个"缩放"应该在进 LLM 之前完成，而不是指望模型自己降采样。</p>
+<h3 id="3-工具编排的状态机-为什么-prompt-里的-if-else-会崩"><a href="#3-工具编排的状态机-为什么-prompt-里的-if-else-会崩" class="headerlink" title="3. 工具编排的状态机：为什么 prompt 里的"if-else"会崩"></a>3. 工具编排的状态机：为什么 prompt 里的"if-else"会崩</h3>
+<p>单模态 Agent 里，你可能习惯在 system prompt 里写一堆规则："如果用户问天气就调天气工具，如果问时间就调时间工具"。这在工具少、场景简单时能用。但多模态场景下，<strong>工具调用的前置条件变复杂了</strong>——"调开单工具"的前提是"已经确认有瑕疵"，而"确认有瑕疵"的前提是"图像质量足够判断"。这种多级前置条件用 prompt 表达，模型会漏、会跳步。</p>
+<p>LangGraph 的解法是把这套逻辑<strong>从 prompt 里搬到图结构里</strong>，用条件边（conditional edge）显式表达。核心源码思想是：每个节点返回一个 <code>state</code> 的局部更新，<code>StateGraph</code> 用 reducer 合并；条件边是一个纯函数，读 state、返回下一个节点名。这样"验证失败就回到推理节点"不再靠模型自觉，而是图结构强制保证。</p>
+<div class="mermaid">
+stateDiagram-v2
+    [*] --> perceive
+    perceive --> reason
+    reason --> check_info: 规划完成
+    check_info --> ask_user: 信息不足
+    check_info --> act: 信息充分
+    ask_user --> perceive
+    act --> verify
+    verify --> reason: 验证失败
+    verify --> [*]: 验证通过
+</div>
+<p>注意 <code>verify --> reason</code> 这条回边——它就是"闭环"的物理体现。没有这条边，你的 Agent 就是开环的，开环系统在真实环境里几乎必然出错。</p>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<p>下面三个示例从浅到深，都是可运行的骨架，注释里标注了关键坑位。</p>
+<h3 id="示例一-多模态消息的最小完整闭环-含图像预处理"><a href="#示例一-多模态消息的最小完整闭环-含图像预处理" class="headerlink" title="示例一：多模态消息的最小完整闭环（含图像预处理）"></a>示例一：多模态消息的最小完整闭环（含图像预处理）</h3>
+<figure class="highlight python"><pre><code class="language-python">import base64
+from io import BytesIO
+from PIL import Image
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+
+def preprocess_image(image_path: str, max_side: int = 1024) -&gt; str:
+    &quot;&quot;&quot;感知层预处理：缩放到长边 max_side，返回 base64 data URI。
+    坑位：不要直接传原图，token 成本与分辨率强相关；
+    也不要传 http URL 给本地 vLLM，很多后端不拉远程图。&quot;&quot;&quot;
+    img = Image.open(image_path).convert(&quot;RGB&quot;)
+    w, h = img.size
+    scale = max_side / max(w, h)
+    if scale &lt; 1:
+        img = img.resize((int(w * scale), int(h * scale)), Image.LANCZOS)
+    buf = BytesIO()
+    img.save(buf, format=&quot;JPEG&quot;, quality=85)  # 质量 85 足够，别用 PNG 撑大体积
+    b64 = base64.b64encode(buf.getvalue()).decode()
+    return f&quot;data:image/jpeg;base64,{b64}&quot;
+
+llm = ChatOpenAI(model=&quot;gpt-4o&quot;, temperature=0)
+
+def inspect_product(image_path: str, instruction: str) -&gt; str:
+    image_uri = preprocess_image(image_path)
+    messages = [
+        SystemMessage(content=&quot;你是质检助手。看不清时必须回答 NEED_MORE_INFO，&quot;
+                              &quot;不要臆测。&quot;),
+        HumanMessage(content=[
+            {&quot;type&quot;: &quot;text&quot;, &quot;text&quot;: instruction},
+            {&quot;type&quot;: &quot;image_url&quot;, &quot;image_url&quot;: {&quot;url&quot;: image_uri}},
+        ]),
+    ]
+    # 关键：让模型在不确定时显式输出哨兵值，供上层状态机判断
+    return llm.invoke(messages).content
+
+# 运行
+# print(inspect_product(&quot;sample.jpg&quot;, &quot;判断是否有划痕瑕疵&quot;))</code></pre></figure>
+<p>这个示例的重点不是"能看图"，而是<strong>用哨兵值 <code>NEED_MORE_INFO</code> 建立一个可被程序识别的"不确定信号"</strong>。这是把模型的不确定性变成状态机可消费的事件的第一步。</p>
+<h3 id="示例二-LangGraph-状态机-把-验证失败回退-变成图结构"><a href="#示例二-LangGraph-状态机-把-验证失败回退-变成图结构" class="headerlink" title="示例二：LangGraph 状态机——把"验证失败回退"变成图结构"></a>示例二：LangGraph 状态机——把"验证失败回退"变成图结构</h3>
+<figure class="highlight python"><pre><code class="language-python">from typing import TypedDict, Literal
+from langgraph.graph import StateGraph, END
+
+class AgentState(TypedDict):
+    image_uri: str
+    instruction: str
+    diagnosis: str
+    verified: bool
+    retries: int
+    need_info: bool
+
+def perceive(state: AgentState) -&gt; dict:
+    # 真实场景这里调 VLM；此处用 mock 演示状态流转
+    return {&quot;diagnosis&quot;: &quot;发现划痕，位于左上角&quot;, &quot;need_info&quot;: False}
+
+def verify(state: AgentState) -&gt; dict:
+    # 验证层：二次确认诊断是否有证据支撑（可再调一次 VLM 或规则校验）
+    ok = &quot;左上角&quot; in state[&quot;diagnosis&quot;]  # 简化：要求给出位置才视为可信
+    return {&quot;verified&quot;: ok, &quot;retries&quot;: state.get(&quot;retries&quot;, 0) + 1}
+
+def route_after_verify(state: AgentState) -&gt; Literal[&quot;perceive&quot;, &quot;end&quot;]:
+    # 条件边：验证失败且未超过重试上限 -&gt; 回到感知层重来
+    if not state[&quot;verified&quot;] and state[&quot;retries&quot;] &lt; 3:
+        return &quot;perceive&quot;
+    return &quot;end&quot;
+
+builder = StateGraph(AgentState)
+builder.add_node(&quot;perceive&quot;, perceive)
+builder.add_node(&quot;verify&quot;, verify)
+builder.set_entry_point(&quot;perceive&quot;)
+builder.add_edge(&quot;perceive&quot;, &quot;verify&quot;)
+builder.add_conditional_edges(&quot;verify&quot;, route_after_verify,
+                              {&quot;perceive&quot;: &quot;perceive&quot;, &quot;end&quot;: END})
+graph = builder.compile()
+
+# result = graph.invoke({&quot;image_uri&quot;: &quot;...&quot;, &quot;instruction&quot;: &quot;...&quot;, &quot;retries&quot;: 0})</code></pre></figure>
+<p>关键点在于 <code>route_after_verify</code> 这个<strong>纯函数条件边</strong>——它把"要不要重试"从模型的自由发挥，变成了图引擎强制的控制流。<code>retries</code> 上限防死循环，这是生产环境必备的安全阀。</p>
+<h3 id="示例三-MCP-工具-Human-in-the-loop-的完整可运行骨架"><a href="#示例三-MCP-工具-Human-in-the-loop-的完整可运行骨架" class="headerlink" title="示例三：MCP 工具 + Human-in-the-loop 的完整可运行骨架"></a>示例三：MCP 工具 + Human-in-the-loop 的完整可运行骨架</h3>
+<figure class="highlight python"><pre><code class="language-python">import asyncio
+from langgraph.graph import StateGraph, END
+from langgraph.types import interrupt, Command
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+class FlowState(TypedDict, total=False):
+    image_uri: str
+    diagnosis: str
+    user_approved: bool
+    ticket_id: str
+
+def diagnose(state: FlowState) -&gt; dict:
+    # 调 VLM 得到诊断（略，同示例一）
+    return {&quot;diagnosis&quot;: &quot;疑似划痕，置信度 0.72&quot;}
+
+def confirm(state: FlowState) -&gt; dict:
+    # 置信度不足时主动打断，等人确认——这是多模态 Agent 的&quot;安全气囊&quot;
+    if &quot;0.72&quot; in state[&quot;diagnosis&quot;]:
+        decision = interrupt({&quot;question&quot;: &quot;检测到疑似划痕，请人工确认是否开单&quot;,
+                              &quot;diagnosis&quot;: state[&quot;diagnosis&quot;]})
+        return {&quot;user_approved&quot;: decision}
+    return {&quot;user_approved&quot;: True}
+
+async def open_ticket(state: FlowState) -&gt; dict:
+    if not state.get(&quot;user_approved&quot;):
+        return {&quot;ticket_id&quot;: &quot;SKIPPED&quot;}
+    # 通过 MCP 调用外部 MES 系统
+    params = StdioServerParameters(command=&quot;python&quot;, args=[&quot;mes_mcp_server.py&quot;])
+    async with stdio_client(params) as (r, w):
+        async with ClientSession(r, w) as session:
+            await session.initialize()
+            res = await session.call_tool(&quot;create_repair_ticket&quot;,
+                                          {&quot;desc&quot;: state[&quot;diagnosis&quot;]})
+            return {&quot;ticket_id&quot;: res.content[0].text}
+
+g = StateGraph(FlowState)
+g.add_node(&quot;diagnose&quot;, diagnose)
+g.add_node(&quot;confirm&quot;, confirm)
+g.add_node(&quot;open_ticket&quot;, open_ticket)
+g.set_entry_point(&quot;diagnose&quot;)
+g.add_edge(&quot;diagnose&quot;, &quot;confirm&quot;)
+g.add_edge(&quot;confirm&quot;, &quot;open_ticket&quot;)
+g.add_edge(&quot;open_ticket&quot;, END)
+app = g.compile()</code></pre></figure>
+<p>用 MCP 而不是硬编码 HTTP 调用的好处是<strong>工具与 Agent 解耦</strong>——MES 那边换接口，只改 MCP server，Agent 图不动。<code>interrupt</code> 是 LangGraph 的 Human-in-the-loop 原语，它会把执行挂起、持久化状态，等人回填 <code>Command(resume=...)</code> 后从断点继续，这在长耗时工具调用场景下是刚需。</p>
+<hr>
+<h2 id="方案对比-三条主流技术路线的取舍"><a href="#方案对比-三条主流技术路线的取舍" class="headerlink" title="方案对比：三条主流技术路线的取舍"></a>方案对比：三条主流技术路线的取舍</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>LangChain + LangGraph</th>
+<th>AutoGen (多 Agent 对话)</th>
+<th>裸调 Function Calling</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>核心抽象</td>
+<td>状态图，控制流显式</td>
+<td>多 Agent 消息对话</td>
+<td>单次请求-响应</td>
+</tr><tr>
+<td>循环/回退支持</td>
+<td>原生（条件边）</td>
+<td>靠对话轮次驱动</td>
+<td>需自己写 while 循环</td>
+</tr><tr>
+<td>Human-in-the-loop</td>
+<td><code>interrupt</code> 原语，可持久化</td>
+<td>需自行实现</td>
+<td>需自行实现</td>
+</tr><tr>
+<td>多模态消息</td>
+<td><code>content</code> block 列表</td>
+<td>较灵活但格式不一</td>
+<td>完全自己拼</td>
+</tr><tr>
+<td>调试难度</td>
+<td>中（图可视化好）</td>
+<td>高（多 Agent 消息风暴）</td>
+<td>低</td>
+</tr><tr>
+<td>适用场景</td>
+<td>单主 Agent + 复杂工具编排</td>
+<td>角色分工明确的协作任务</td>
+<td>简单一次性调用</td>
+</tr></tbody></table>
+<p>我的实践结论是：<strong>质检、客服、RPA 这类"单主 Agent + 多工具 + 需人工介入"的场景，LangGraph 的状态图最合适</strong>；AutoGen 更适合"研究员+写手+审稿人"这种角色天然可分工的任务；而如果你只需要"看图后调一个 API"，别上框架，裸调 Function Calling 反而最省心——过度编排是另一种技术债。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<ol>
+<li><strong>图像预处理必须在进模型前做</strong>。缩放 + JPEG 质量 85，是成本与清晰度的甜点区。别指望模型降采样。</li>
+</ol>
+<ol>
+<li><strong>给"不确定"设计显式信号</strong>。哨兵值、置信度阈值、结构化输出（JSON schema），三者选一或组合。让模型的"我不确定"能被代码消费，而不是被你自己肉眼发现。</li>
+</ol>
+<ol>
+<li><strong>验证层不要用同一个模型自证</strong>。用规则、用第二个 VLM、用检索到的历史相似案例交叉验证，同模型自证容易"自信地错"。</li>
+</ol>
+<ol>
+<li><strong>所有循环都要有重试上限</strong>。图里的回边没有 <code>retries</code> 上限，就是一颗定时炸弹。</li>
+</ol>
+<ol>
+<li><strong>高风险动作（开单、转账、删除）前面必须插 Human-in-the-loop</strong>。多模态感知的准确率永远不是 100%，把"最后一公里"的决定权留给人。</li>
+</ol>
+<ol>
+<li><strong>base64 vs URL 的兼容性要在 CI 里测</strong>。本地 vLLM、Azure、OpenAI 对多模态消息的容忍度不同，别等上线才发现。</li>
+</ol>
+<ol>
+<li><strong>工具用 MCP 解耦</strong>。外部系统接口变化时，改 server 不改 Agent，这是可维护性的分水岭。</li>
+</ol>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>多模态 Agent 的难点从来不在"模型能不能看图"——2026 年的模型早就能看了。难点在于<strong>把感知、理解、行动、验证接成一个有回退、有上限、有人工兜底的闭环</strong>。开环系统在实验室里跑得再漂亮，进了真实环境（反光、拍歪、指令模糊）必然崩。</p>
+<p>回顾三个核心要点：其一，多模态消息本质是 content block 列表，图像 token 与分辨率强相关，预处理是成本与效果的第一道闸门；其二，工具编排的控制流应该用状态图显式表达，而不是塞进 prompt 让模型自觉；其三，验证层和 Human-in-the-loop 不是可选项，而是多模态不确定性的必然补偿。</p>
+<p>延伸一步想：当 Agent 从"看懂图"进化到"会操作浏览器、会操作机械臂"，感知-行动闭环的延迟和安全性会变成新的瓶颈——那时候，今天这套状态图的思路依然成立，只是"验证层"会从 LLM 二次确认，变成更硬核的物理/系统级校验。闭环的哲学不变，变的只是每一环的实现载体。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>

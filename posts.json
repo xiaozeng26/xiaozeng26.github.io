@@ -1,5 +1,26 @@
 [
  {
+  "title": "从\"能聊\"到\"能干活\"：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层",
+  "url": "/2026/12/11/%E4%BB%8E-%E8%83%BD%E8%81%8A-%E5%88%B0-%E8%83%BD%E5%B9%B2%E6%B4%BB-%EF%BC%9A%E6%8B%86%E8%A7%A3%E5%A4%9A%E6%A8%A1%E6%80%81%20Agent%20%E7%9A%84%E6%84%9F%E7%9F%A5-%E8%A1%8C%E5%8A%A8%E9%97%AD%E7%8E%AF%EF%BC%8C%E4%B8%BA%E4%BB%80%E4%B9%88%2090%25%20%E7%9A%84%E5%AE%9E%E7%8E%B0%E9%83%BD%E5%8D%A1%E5%9C%A8%E5%B7%A5%E5%85%B7%E7%BC%96%E6%8E%92%E8%BF%99%E4%B8%80%E5%B1%82/",
+  "date": "2026-12-11",
+  "year": 2026,
+  "month": 12,
+  "day": 11,
+  "category": "ai-agent",
+  "tags": [
+   "ai",
+   "agent",
+   "llm",
+   "langchain",
+   "langgraph",
+   "multi-agent",
+   "mcp",
+   "autogen"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8836",
+  "excerpt": "从\\"
+ },
+ {
   "title": "从 Lucene 段文件到 _search：拆解 Elasticsearch 倒排索引的存储结构与查询代价",
   "url": "/2026/12/10/%E4%BB%8E%20Lucene%20%E6%AE%B5%E6%96%87%E4%BB%B6%E5%88%B0%20_search%EF%BC%9A%E6%8B%86%E8%A7%A3%20Elasticsearch%20%E5%80%92%E6%8E%92%E7%B4%A2%E5%BC%95%E7%9A%84%E5%AD%98%E5%82%A8%E7%BB%93%E6%9E%84%E4%B8%8E%E6%9F%A5%E8%AF%A2%E4%BB%A3%E4%BB%B7/",
   "date": "2026-12-10",
