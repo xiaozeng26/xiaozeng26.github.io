@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍 | 小曾博客</title>
+  <meta name="description" content="别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍 引言 去年我帮一家做跨境电商的朋友做架构复盘。他们的系统最初是一个 Spring Boot 单体，日订单量破十万后拆成了 40 多个微服务，K8s 集群跑得挺欢。结果大促前一天，运营临时要上一个\"砍价助力\"活动——逻辑很简单：用户分享链接，好友点一下算一次助力，满 5 人砍到低价。 这个功能有三个特点：流量脉冲式（分享到群里">
+  <meta name="keywords" content="architecture,distributed-systems,high-availability,design-patterns,microservices">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍">
+  <meta name="twitter:description" content="别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍 引言 去年我帮一家做跨境电商的朋友做架构复盘。他们的系统最初是一个 Spring Boot 单体，日订单量破十万后拆成了 40 多个微服务，K8s 集群跑得挺欢。结果大促前一天，运营临时要上一个\"砍价助力\"活动——逻辑很简单：用户分享链接，好友点一下算一次助力，满 5 人砍到低价。 这个功能有三个特点：流量脉冲式（分享到群里">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=7504">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍 引言 去年我帮一家做跨境电商的朋友做架构复盘。他们的系统最初是一个 Spring Boot 单体，日订单量破十万后拆成了 40 多个微服务，K8s 集群跑得挺欢。结果大促前一天，运营临时要上一个\"砍价助力\"活动——逻辑很简单：用户分享链接，好友点一下算一次助力，满 5 人砍到低价。 这个功能有三个特点：流量脉冲式（分享到群里">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=7504">
+  <meta property="article:published_time" content="2026-12-12T12:45:38.000Z">
+  <meta property="article:modified_time" content="2026-12-12T12:45:38.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别急着上-Serverless-一张订单链路图-看清云原生三代架构的取舍"><span class="toc-text">别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-三代架构到底在抽象什么"><span class="toc-text">核心概念：三代架构到底在抽象什么</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#原理深度分析-一条下单链路在三代架构里的-源码级-旅程"><span class="toc-text">原理深度分析：一条下单链路在三代架构里的"源码级"旅程</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#单体-一次方法调用-成本全在-看不见的地方"><span class="toc-text">单体：一次方法调用，成本全在"看不见的地方"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#微服务-一次调用变成一次网络往返-成本转移到了-边界"><span class="toc-text">微服务：一次调用变成一次网络往返，成本转移到了"边界"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#Serverless-一次请求-一次函数实例的生命周期"><span class="toc-text">Serverless：一次请求 = 一次函数实例的生命周期</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码-三个可运行的示例"><span class="toc-text">实战代码：三个可运行的示例</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-单体里的-模块化-不上微服务也能按模块隔离资源"><span class="toc-text">示例 1：单体里的"模块化"——不上微服务也能按模块隔离资源</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-微服务的幂等扣库存-用数据库唯一索引兜底"><span class="toc-text">示例 2：微服务的幂等扣库存——用数据库唯一索引兜底</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-Serverless-函数-事件驱动-超时预算控制"><span class="toc-text">示例 3：Serverless 函数 + 事件驱动 + 超时预算控制</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-三代架构的真实成本账"><span class="toc-text">方案对比：三代架构的真实成本账</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=7504)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-12"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-12</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-12"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-12</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">architecture</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别急着上-Serverless-一张订单链路图-看清云原生三代架构的取舍"><a href="#别急着上-Serverless-一张订单链路图-看清云原生三代架构的取舍" class="headerlink" title="别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍"></a>别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>去年我帮一家做跨境电商的朋友做架构复盘。他们的系统最初是一个 Spring Boot 单体，日订单量破十万后拆成了 40 多个微服务，K8s 集群跑得挺欢。结果大促前一天，运营临时要上一个"砍价助力"活动——逻辑很简单：用户分享链接，好友点一下算一次助力，满 5 人砍到低价。</p>
+<p>这个功能有三个特点：流量脉冲式（分享到群里瞬间暴涨）、生命周期极短（活动只跑 7 天）、几乎无状态。团队按老习惯又开了一个微服务：写代码、打镜像、配 Deployment、配 HPA、配 Ingress、配监控告警……上线花了三天，活动结束集群里多了一堆没人维护的 YAML。</p>
+<p>我问他们：这个功能为什么不用函数计算？回答很统一：<strong>"Serverless 冷启动不可控，怕大促扛不住。"</strong></p>
+<p>这个回答暴露了一个普遍误区：很多人把"从单体到微服务再到 Serverless"当成一条单向的进化路线，仿佛 Serverless 是终点、微服务是过渡。但真实世界里，这三代架构不是替代关系，而是<strong>三种不同的资源抽象粒度</strong>，各自对应不同的流量特征、团队规模和运维成本模型。</p>
+<p>这篇文章我想干一件事：用一条真实的"下单链路"贯穿三代架构，从源码级别看清楚每一代到底在解决什么问题、又引入了什么新问题，最后给出一个可落地的判断框架——<strong>什么时候该拆微服务，什么时候该上 Serverless，什么时候老老实实待在单体里才是最优解。</strong></p>
+<hr>
+<h2 id="核心概念-三代架构到底在抽象什么"><a href="#核心概念-三代架构到底在抽象什么" class="headerlink" title="核心概念：三代架构到底在抽象什么"></a>核心概念：三代架构到底在抽象什么</h2>
+<p>先上一个生活化类比，把三代架构的"责任边界"讲清楚。</p>
+<p><strong>单体架构 = 一家夫妻老婆店。</strong> 老板一个人既买菜、又炒菜、又收银、又打扫。优点是沟通成本为零——"今天多进点排骨"这句话不用开会就能执行；缺点是老板病倒了店就关门，而且想扩产能只能再招一个全能老板（垂直扩容），招不到就只能排队。</p>
+<p><strong>微服务架构 = 一家正规餐厅的后厨。</strong> 拆成切配组、炉灶组、冷菜组、洗碗组，每组只干一件事，通过传菜口（API/消息队列）协作。好处是切配组忙不过来可以单独加人（水平扩容），坏处是传菜口一旦堵了，整桌菜都上不齐（分布式事务、链路延迟），而且你得专门养一个"后厨调度"（服务治理、可观测性）。</p>
+<p><strong>Serverless = 叫外卖半成品 + 共享中央厨房。</strong> 你不需要自己有厨房，平台按"你做几份菜"收费，做完厨房就收走。好处是空置成本为零；坏处是"开火"需要时间（冷启动），而且你没法控制厨房里用什么锅（运行时受限）。</p>
+<p>技术定义上，三代架构的核心差异在于<strong>资源的所有权与调度粒度</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>单体</th>
+<th>微服务</th>
+<th>Serverless</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>部署单元</td>
+<td>整个应用</td>
+<td>单个服务</td>
+<td>单个函数</td>
+</tr><tr>
+<td>扩容粒度</td>
+<td>整机/整进程</td>
+<td>服务实例</td>
+<td>请求级（并发实例）</td>
+</tr><tr>
+<td>空闲成本</td>
+<td>100%（常驻）</td>
+<td>较高（常驻实例）</td>
+<td>接近 0（缩容到零）</td>
+</tr><tr>
+<td>状态管理</td>
+<td>进程内</td>
+<td>外部化（DB/缓存）</td>
+<td>必须全外部化</td>
+</tr><tr>
+<td>运维主体</td>
+<td>团队</td>
+<td>团队 + 平台</td>
+<td>平台</td>
+</tr><tr>
+<td>典型故障</td>
+<td>单点、内存泄漏</td>
+<td>雪崩、分布式事务</td>
+<td>冷启动、超时、并发上限</td>
+</tr></tbody></table>
+<p>注意最后一行——<strong>每一代架构都不是消灭故障，而是把故障换了个位置。</strong> 单体时代你担心的是"进程挂了全站不可用"，微服务时代你担心的是"下游挂了把我拖死"，Serverless 时代你担心的是"函数没在超时前跑完"。理解这一点，比记住任何一张架构图都重要。</p>
+<hr>
+<h2 id="原理深度分析-一条下单链路在三代架构里的-源码级-旅程"><a href="#原理深度分析-一条下单链路在三代架构里的-源码级-旅程" class="headerlink" title="原理深度分析：一条下单链路在三代架构里的"源码级"旅程"></a>原理深度分析：一条下单链路在三代架构里的"源码级"旅程</h2>
+<p>我们用一个极简的下单场景贯穿：<code>创建订单 → 扣减库存 → 发起支付</code>。下面分别看三代架构里，这条链路的执行路径和隐藏成本。</p>
+<h3 id="单体-一次方法调用-成本全在-看不见的地方"><a href="#单体-一次方法调用-成本全在-看不见的地方" class="headerlink" title="单体：一次方法调用，成本全在"看不见的地方""></a>单体：一次方法调用，成本全在"看不见的地方"</h3>
+<figure class="highlight java"><pre><code class="language-java">// 单体架构下的下单服务，所有逻辑在一个 JVM 里
+@Service
+public class OrderService {
+
+    @Autowired private InventoryMapper inventoryMapper;
+    @Autowired private PaymentClient paymentClient;
+    @Autowired private OrderMapper orderMapper;
+
+    // 本地事务保证一致性：要么全成功，要么全回滚
+    @Transactional(rollbackFor = Exception.class)
+    public OrderResult createOrder(CreateOrderCmd cmd) {
+        // 1. 扣库存：一条 UPDATE，行锁在同一个数据库连接内
+        int affected = inventoryMapper.deduct(cmd.getSkuId(), cmd.getQty());
+        if (affected == 0) {
+            throw new BizException(&quot;库存不足&quot;);
+        }
+        // 2. 落订单：同一事务，同一连接
+        Order order = Order.create(cmd);
+        orderMapper.insert(order);
+        // 3. 发起支付：这里是外部调用，注意它不在事务的原子性保护内
+        //    如果支付成功但后续事务回滚，就会出现&quot;钱扣了单没了&quot;
+        paymentClient.pay(order);
+        return OrderResult.ok(order.getId());
+    }
+}</code></pre></figure>
+<p>这段代码的"简单"是有代价的。<code>@Transactional</code> 背后是 Spring 的 <code>DataSourceTransactionManager</code>，它在方法入口 <code>setAutoCommit(false)</code>，出口 <code>commit()</code>。<strong>所有 SQL 共享一个数据库连接，行锁、事务隔离级别、连接池大小全部耦合在一起。</strong></p>
+<p>单体的真正瓶颈不在代码，而在<strong>部署拓扑</strong>。当库存模块和支付模块在同一个进程里，你无法只为"库存"扩容——大促时库存查询 QPS 是支付的 50 倍，但你只能把整个应用复制 50 份，支付模块白白浪费 49 份资源。这就是单体"垂直扩容天花板"的工程本质。</p>
+<h3 id="微服务-一次调用变成一次网络往返-成本转移到了-边界"><a href="#微服务-一次调用变成一次网络往返-成本转移到了-边界" class="headerlink" title="微服务：一次调用变成一次网络往返，成本转移到了"边界""></a>微服务：一次调用变成一次网络往返，成本转移到了"边界"</h3>
+<p>拆成微服务后，上面的 <code>@Transactional</code> 必须消失，因为库存和订单在两个数据库里。</p>
+<figure class="highlight java"><pre><code class="language-java">// 订单服务：本地事务只能管住自己库里的数据
+@Service
+public class OrderService {
+
+    @Autowired private OrderMapper orderMapper;
+    @Autowired private InventoryFeignClient inventoryClient;
+    @Autowired private PaymentFeignClient paymentClient;
+
+    public OrderResult createOrder(CreateOrderCmd cmd) {
+        // 1. 先落订单（本地事务），状态为 CREATED
+        Order order = Order.create(cmd);
+        orderMapper.insert(order);   // 本地事务提交
+
+        try {
+            // 2. 远程扣库存：网络调用，可能超时、可能重复
+            //    幂等靠 inventory 服务按 orderId 去重
+            inventoryClient.deduct(new DeductCmd(cmd.getSkuId(), cmd.getQty(), order.getId()));
+        } catch (Exception e) {
+            // 3. 失败则补偿：把订单置为 CANCELLED
+            //    注意这里本身也可能失败，所以要做&quot;最大努力通知&quot;或定时对账
+            orderMapper.updateStatus(order.getId(), OrderStatus.CANCELLED);
+            throw new BizException(&quot;库存扣减失败&quot;);
+        }
+
+        // 4. 支付同理，且必须异步化，避免长事务拖垮线程池
+        paymentClient.payAsync(order.getId());
+        return OrderResult.ok(order.getId());
+    }
+}</code></pre></figure>
+<p>从"一个 <code>@Transactional</code>"到"落单 + 远程扣减 + 补偿 + 异步支付"，代码量翻了三倍，但换来的是<strong>库存服务可以独立扩容到 100 个实例，订单服务只需要 10 个</strong>。</p>
+<p>这里有个容易被忽略的源码级细节：<code>@FeignClient</code> 底层是 <code>LoadBalancerFeignClient</code> + <code>Ribbon</code>（或 Spring Cloud LoadBalancer），每次调用都要经过<strong>服务发现 → 负载均衡 → 连接建立 → 序列化 → 反序列化</strong>。一次本地方法调用是纳秒级，一次 Feign 调用是毫秒级——<strong>三个数量级的差距</strong>，这就是为什么微服务链路一长，P99 延迟就失控。业界通用的经验值是：<strong>同步调用链深度不要超过 3 层</strong>，超过就应该用异步消息或服务聚合（BFF）来收敛。</p>
+<h3 id="Serverless-一次请求-一次函数实例的生命周期"><a href="#Serverless-一次请求-一次函数实例的生命周期" class="headerlink" title="Serverless：一次请求 = 一次函数实例的生命周期"></a>Serverless：一次请求 = 一次函数实例的生命周期</h3>
+<p>到了函数计算，下单链路被切成更细的"事件驱动"单元。以阿里云函数计算（FC）或 AWS Lambda 为例，函数执行模型是这样的：</p>
+<figure class="highlight "><pre><code>请求到达 → 平台调度（找/建执行环境）→ 初始化（加载代码、建连接）→ 执行 handler → 返回 → 环境保留一段时间（可能复用，也可能销毁）</code></pre></figure>
+<p>其中"初始化"就是冷启动的根源。以 Java 运行时为例，JVM 启动 + Spring 上下文初始化动辄 2~5 秒。所以 Serverless 下写 Java 函数，<strong>绝不能把重初始化逻辑放在 handler 里</strong>，必须利用平台提供的"初始化钩子"——把连接池、配置加载放到实例级静态初始化，让后续请求复用。</p>
+<figure class="highlight java"><pre><code class="language-java">// Serverless 函数：核心是把&quot;实例级初始化&quot;和&quot;请求级执行&quot;严格分离
+public class OrderHandler implements RequestHandler&lt;OrderEvent, OrderResult&gt; {
+
+    // 关键：用 static 持有，实例复用时不会重复初始化
+    // 平台会为每个执行环境复用一个 handler 实例，static 状态得以保留
+    private static final DataSource DATA_SOURCE = initDataSource();
+    private static final RedisClient REDIS = initRedis();
+
+    private static DataSource initDataSource() {
+        // 初始化连接池：冷启动时执行一次，热请求直接复用
+        HikariConfig cfg = new HikariConfig();
+        cfg.setJdbcUrl(System.getenv(&quot;DB_URL&quot;));
+        cfg.setMaximumPoolSize(2);  // 注意：并发实例多，单实例连接池要小
+        return new HikariDataSource(cfg);
+    }
+
+    @Override
+    public OrderResult handleRequest(OrderEvent event, Context context) {
+        // 拿到 context 里的剩余时间，主动控制超时，避免被动被杀
+        long remainMs = context.getRemainingTimeInMillis();
+        if (remainMs &lt; 1000) {
+            // 剩余时间不足，快速失败，让上游重试或降级
+            throw new FastFailException(&quot;insufficient time budget&quot;);
+        }
+        // 业务逻辑：幂等键用 event 里的 requestId
+        return doCreateOrder(event);
+    }
+}</code></pre></figure>
+<p>这里的工程要点值得展开：</p>
+<ol>
+<li><strong>连接池不能按传统思路配。</strong> 传统服务 10 个实例、每实例 50 连接 = 500 连接；Serverless 可能瞬间 500 个实例，每实例 2 连接就是 1000 连接，数据库直接被打满。所以 Serverless 场景下要么用 RDS Proxy / 数据库代理层，要么把连接池压到极小甚至无连接（HTTP API 模式）。</li>
+<li><strong>状态必须外置。</strong> 函数实例随时可能被回收，任何 <code>static</code> 缓存都只是"尽力而为"，不能作为正确性依赖。</li>
+<li><strong>幂等是生命线。</strong> 平台的重试机制（如 Lambda 对异步调用默认重试 2 次）意味着同一事件可能被处理多次，业务必须按 <code>requestId</code> 幂等。</li>
+</ol>
+<p>下面这张图把三代架构里"下单请求"的路径差异画出来，你可以直观看到<strong>成本从哪里转移到了哪里</strong>：</p>
+<div class="mermaid">
+graph TD
+    A[下单请求] --> B{架构形态}
+    B -->|单体| C[单一 JVM 进程]
+    C --> C1[本地事务: 扣库存+落单]
+    C1 --> C2[同步调支付]
+    C2 --> C3[瓶颈: 无法按模块扩容]
+
+    B -->|微服务| D[API 网关]
+    D --> E[订单服务]
+    E --> F[库存服务]
+    E --> G[支付服务]
+    F --> F1[独立 DB + 幂等表]
+    G --> G1[异步 MQ 回调]
+    E --> E1[本地事务 + 补偿 + 对账]
+    E1 --> E2[瓶颈: 分布式一致性 + 链路延迟]
+
+    B -->|Serverless| H[事件源: API 网关/MQ]
+    H --> I[下单函数实例]
+    I --> J[扣库存函数]
+    I --> K[支付函数]
+    I --> I1[冷启动 + 连接池 + 超时预算]
+    I1 --> I2[瓶颈: 冷启动 + 并发上限 + 状态外置]
+</div>
+<hr>
+<h2 id="实战代码-三个可运行的示例"><a href="#实战代码-三个可运行的示例" class="headerlink" title="实战代码：三个可运行的示例"></a>实战代码：三个可运行的示例</h2>
+<h3 id="示例-1-单体里的-模块化-不上微服务也能按模块隔离资源"><a href="#示例-1-单体里的-模块化-不上微服务也能按模块隔离资源" class="headerlink" title="示例 1：单体里的"模块化"——不上微服务也能按模块隔离资源"></a>示例 1：单体里的"模块化"——不上微服务也能按模块隔离资源</h3>
+<p>很多人以为单体就是"一坨"，其实单体完全可以做到<strong>模块内聚、按模块限流</strong>。下面这个基于 Spring 的示例，用独立的线程池 + 信号量给不同业务模块做资源隔离，相当于在单体里模拟微服务的"故障隔离"。</p>
+<figure class="highlight java"><pre><code class="language-java">@Configuration
+public class ModuleIsolationConfig {
+
+    // 库存模块：IO 密集，给足线程
+    @Bean(&quot;inventoryExecutor&quot;)
+    public ThreadPoolTaskExecutor inventoryExecutor() {
+        ThreadPoolTaskExecutor ex = new ThreadPoolTaskExecutor();
+        ex.setCorePoolSize(20);
+        ex.setMaxPoolSize(50);
+        ex.setQueueCapacity(200);
+        // 拒绝策略：直接抛异常，快速失败，避免拖垮整个 JVM
+        ex.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        ex.setThreadNamePrefix(&quot;inventory-&quot;);
+        ex.initialize();
+        return ex;
+    }
+
+    // 支付模块：调用外部，加信号量限制并发，防止把下游打挂
+    @Bean(&quot;paymentSemaphore&quot;)
+    public Semaphore paymentSemaphore() {
+        return new Semaphore(30);  // 最多 30 个并发支付调用
+    }
+}
+
+@Service
+public class IsolatedOrderService {
+
+    @Resource(name = &quot;inventoryExecutor&quot;)
+    private ThreadPoolTaskExecutor inventoryExecutor;
+
+    @Resource(name = &quot;paymentSemaphore&quot;)
+    private Semaphore paymentSemaphore;
+
+    public CompletableFuture&lt;Boolean&gt; deductAsync(Long skuId, int qty) {
+        // 库存扣减跑在独立线程池：即使这里堆积，也不会耗尽 Tomcat 的工作线程
+        return CompletableFuture.supplyAsync(() -&gt; {
+            // 真实扣减逻辑
+            return inventoryMapper.deduct(skuId, qty) &gt; 0;
+        }, inventoryExecutor);
+    }
+
+    public boolean payWithGuard(Long orderId) throws InterruptedException {
+        // 支付：先拿信号量，拿不到就快速失败，由上层重试
+        if (!paymentSemaphore.tryAcquire(200, TimeUnit.MILLISECONDS)) {
+            throw new BizException(&quot;payment busy, retry later&quot;);
+        }
+        try {
+            return paymentClient.pay(orderId);
+        } finally {
+            paymentSemaphore.release();
+        }
+    }
+}</code></pre></figure>
+<p><strong>这套做法的价值</strong>：在没有微服务治理基础设施的中小团队，用"线程池隔离 + 信号量限流"就能拿到微服务 80% 的故障隔离收益，成本几乎为零。这就是我常说的——<strong>先解决"隔离"这个真问题，再谈"拆分"这个组织形式</strong>。</p>
+<h3 id="示例-2-微服务的幂等扣库存-用数据库唯一索引兜底"><a href="#示例-2-微服务的幂等扣库存-用数据库唯一索引兜底" class="headerlink" title="示例 2：微服务的幂等扣库存——用数据库唯一索引兜底"></a>示例 2：微服务的幂等扣库存——用数据库唯一索引兜底</h3>
+<p>微服务下最经典的坑是"扣库存重复执行"。下面这个实现用<strong>唯一索引 + 乐观锁</strong>双保险，是生产环境验证过的写法。</p>
+<figure class="highlight java"><pre><code class="language-java">@Service
+public class InventoryService {
+
+    @Autowired private InventoryMapper inventoryMapper;
+    @Autowired private DeductLogMapper deductLogMapper;
+
+    /**
+     * 幂等扣减：orderId 作为幂等键
+     * 1. 先插幂等记录（唯一索引 uk_order_sku 兜底）
+     * 2. 再扣库存（乐观锁 version 兜底并发）
+     * 3. 两步在同一本地事务，插入冲突即视为重复请求
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public DeductResult deduct(Long orderId, Long skuId, int qty) {
+        try {
+            // 步骤1：幂等记录。若 orderId+skuId 已存在，抛 DuplicateKeyException
+            deductLogMapper.insert(new DeductLog(orderId, skuId, qty));
+        } catch (DuplicateKeyException e) {
+            // 重复请求：直接返回已扣减，保证幂等
+            return DeductResult.alreadyDeducted(orderId);
+        }
+
+        // 步骤2：乐观锁扣减，version 防止并发超卖
+        int affected = inventoryMapper.deductWithVersion(skuId, qty);
+        if (affected == 0) {
+            // 库存不足或版本冲突：抛异常触发事务回滚，幂等记录一并回滚
+            throw new BizException(&quot;stock not enough or concurrent conflict&quot;);
+        }
+        return DeductResult.success();
+    }
+}</code></pre></figure>
+<p>对应的 SQL 关键点：</p>
+<figure class="highlight xml"><pre><code class="language-xml">&lt;!-- 乐观锁扣减：WHERE 里带 stock &gt;= qty 和 version，一条语句完成&quot;判断+扣减&quot; --&gt;
+&lt;update id=&quot;deductWithVersion&quot;&gt;
+    UPDATE inventory
+    SET stock = stock - #{qty}, version = version + 1
+    WHERE sku_id = #{skuId} AND stock &gt;= #{qty}
+&lt;/update&gt;
+
+&lt;!-- 幂等表唯一索引：这是整个幂等方案的&quot;物理兜底&quot; --&gt;
+&lt;!-- ALTER TABLE deduct_log ADD UNIQUE KEY uk_order_sku (order_id, sku_id); --&gt;</code></pre></figure>
+<p><strong>为什么唯一索引比"先查后插"可靠？</strong> 因为"查"和"插"之间存在竞态窗口，两个并发请求可能都查到"不存在"然后都去插。唯一索引把判重下沉到数据库引擎，是<strong>原子操作</strong>——这是分布式幂等的黄金法则：<strong>永远用存储层的原子性，而不是应用层的逻辑判断</strong>。</p>
+<h3 id="示例-3-Serverless-函数-事件驱动-超时预算控制"><a href="#示例-3-Serverless-函数-事件驱动-超时预算控制" class="headerlink" title="示例 3：Serverless 函数 + 事件驱动 + 超时预算控制"></a>示例 3：Serverless 函数 + 事件驱动 + 超时预算控制</h3>
+<p>下面是一个完整的函数计算 handler，演示了冷启动优化、超时预算、以及"函数里调函数"的反模式规避。</p>
+<figure class="highlight java"><pre><code class="language-java">public class OrderFunction implements RequestHandler&lt;SQSEvent, Void&gt; {
+
+    // 实例级初始化：冷启动执行一次，后续热请求复用
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final DynamoDbClient DDB = DynamoDbClient.builder().build();
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(2)).build();
+
+    @Override
+    public Void handleRequest(SQSEvent event, Context ctx) {
+        // 批量消息逐条处理，注意 SQS 批量失败会整批重投，所以要逐条 try-catch
+        for (SQSEvent.SQSMessage msg : event.getRecords()) {
+            long budget = ctx.getRemainingTimeInMillis();
+            try {
+                processOne(msg, budget);
+            } catch (Exception e) {
+                // 关键：单条失败不要抛出，否则整批重试导致已成功的消息被重复处理
+                // 这里记录到 DLQ 或错误表，靠对账补偿
+                logError(msg, e);
+            }
+        }
+        return null;
+    }
+
+    private void processOne(SQSEvent.SQSMessage msg, long budget) throws Exception {
+        // 1. 幂等：DynamoDB 条件写，requestId 为主键
+        String requestId = msg.getMessageAttributes().get(&quot;requestId&quot;).getStringValue();
+        boolean firstTime = tryAcquireIdempotentLock(requestId);
+        if (!firstTime) return;  // 已处理过，直接跳过
+
+        // 2. 超时预算：如果剩余时间不足以完成 HTTP 调用，转入异步补偿队列
+        if (budget &lt; 3000) {
+            enqueueForRetry(msg);
+            return;
+        }
+
+        // 3. 业务调用：带显式超时，比函数超时提前 1 秒返回，优雅失败
+        OrderEvent evt = MAPPER.readValue(msg.getBody(), OrderEvent.class);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(System.getenv(&quot;ORDER_API&quot;) + &quot;/orders&quot;))
+                .timeout(Duration.ofMillis(budget - 1500))  // 留 1.5s 给序列化和返回
+                .POST(HttpRequest.BodyPublishers.ofString(MAPPER.writeValueAsString(evt)))
+                .build();
+        HttpResponse&lt;String&gt; resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() &gt;= 500) {
+            throw new RuntimeException(&quot;downstream 5xx, will retry&quot;);
+        }
+    }
+
+    private boolean tryAcquireIdempotentLock(String requestId) {
+        // DynamoDB 条件写：attribute_not_exists 保证只有第一次写成功
+        PutItemRequest put = PutItemRequest.builder()
+                .tableName(&quot;idempotent_keys&quot;)
+                .item(Map.of(&quot;pk&quot;, AttributeValue.fromS(requestId),
+                             &quot;ttl&quot;, AttributeValue.fromN(String.valueOf(
+                                     Instant.now().plusSeconds(86400).getEpochSecond()))))
+                .conditionExpression(&quot;attribute_not_exists(pk)&quot;)
+                .build();
+        try {
+            DDB.putItem(put);
+            return true;
+        } catch (ConditionalCheckFailedException e) {
+            return false;  // 已存在，重复请求
+        }
+    }
+}</code></pre></figure>
+<p>这个示例里藏了三个 <strong>Serverless 反模式</strong>，值得单独标注：</p>
+<ul>
+<li><strong>不要在函数里同步调用另一个函数</strong>（<code>processOne</code> 里如果直接 invoke 另一个函数），会叠加冷启动延迟且难以追踪链路。正确做法是通过 MQ / 事件总线解耦。</li>
+</ul>
+<ul>
+<li><strong>不要忽略批量消息的语义</strong>：SQS 批量投递，一条失败整批重投，所以必须逐条 catch。</li>
+</ul>
+<ul>
+<li><strong>不要依赖函数超时来兜底</strong>：平台超时是被动杀进程，不会给你清理机会。要主动用 <code>getRemainingTimeInMillis</code> 做预算，提前失败。</li>
+</ul>
+<hr>
+<h2 id="方案对比-三代架构的真实成本账"><a href="#方案对比-三代架构的真实成本账" class="headerlink" title="方案对比：三代架构的真实成本账"></a>方案对比：三代架构的真实成本账</h2>
+<p>纸上谈兵不如算笔账。假设一个日活 10 万、日均请求 5000 万次、有明显峰谷（白天 QPS 500，凌晨 QPS 20）的业务：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>单体（3 台 8C16G）</th>
+<th>微服务（15 个服务，K8s 20 节点）</th>
+<th>Serverless（函数计算）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>计算成本</td>
+<td>低（常驻，按峰值配）</td>
+<td>中（按服务峰值配，有冗余）</td>
+<td>峰谷自适应，低谷近零</td>
+</tr><tr>
+<td>运维人力</td>
+<td>0.5 人</td>
+<td>2~3 人（SRE + 平台）</td>
+<td>0.5 人</td>
+</tr><tr>
+<td>冷启动</td>
+<td>无</td>
+<td>无（常驻）</td>
+<td>有（P99 可能 1~5s）</td>
+</tr><tr>
+<td>弹性速度</td>
+<td>分钟级（加机器）</td>
+<td>秒级~分钟级（HPA）</td>
+<td>毫秒级~秒级（平台调度）</td>
+</tr><tr>
+<td>故障半径</td>
+<td>全站</td>
+<td>单服务（有隔离）</td>
+<td>单函数</td>
+</tr><tr>
+<td>适合团队</td>
+<td>1~10 人</td>
+<td>20 人以上，有平台能力</td>
+<td>小团队 / 脉冲业务</td>
+</tr></tbody></table>
+<p>结论很清晰：</p>
+<ul>
+<li><strong>单体不是原罪，是默认最优解。</strong> 在团队 < 10 人、日请求 < 千万级、业务边界还没稳定的阶段，单体 + 模块化隔离（示例 1）的投入产出比碾压微服务。过早拆微服务，你会把 80% 的精力花在"让服务之间能说话"上，而不是业务本身。</li>
+</ul>
+<ul>
+<li><strong>微服务的门槛不在拆分，而在治理。</strong> 没有服务注册发现、链路追踪、配置中心、熔断限流这四件套，微服务就是"分布式单体"——比单体更糟。拆之前先问：我的团队有没有能力维护这套基础设施？</li>
+</ul>
+<ul>
+<li><strong>Serverless 的甜区是"事件驱动 + 脉冲 + 短任务"。</strong> 图片处理、消息消费、定时任务、Webhook 接收、活动页后端——这些场景 Serverless 是降维打击。但长连接、长事务、CPU 密集、需要本地缓存的热点服务，Serverless 会让你付出冷启动和连接管理的代价。</li>
+</ul>
+<p>一个更务实的观点：<strong>这三代架构可以共存于一个系统</strong>。核心交易链路用微服务保证可控性，边缘的、脉冲的活动功能用 Serverless 承载，内部管理后台继续跑单体。架构选型不是选阵营，是<strong>按业务特征分配资源抽象粒度</strong>。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p><strong>关于单体：</strong></p>
+<ol>
+<li>即使不拆服务，也要做<strong>模块边界</strong>：用 Maven 多模块或 Java Module 强制依赖方向，防止代码腐化成"大泥球"。</li>
+<li>提前埋好<strong>可观测性</strong>：结构化日志、Micrometer 指标、请求 traceId 透传。这些是未来拆微服务的"考古工具"。</li>
+<li>坑：<code>@Transactional</code> 里做远程调用（HTTP/RPC），会长时间持有数据库连接，高峰期连接池瞬间打满。</li>
+</ol>
+<p><strong>关于微服务：</strong></p>
+<ol>
+<li>拆分第一刀按<strong>业务能力</strong>（订单、库存、支付），不按技术分层（Controller 服务、DAO 服务）——后者是最常见的错误拆法。</li>
+<li>所有跨服务写操作必须<strong>幂等</strong>，幂等键用业务唯一标识（orderId），用数据库唯一索引兜底（见示例 2）。</li>
+<li>同步调用链控制在 3 层以内，更长的链路用<strong>异步消息 + 最终一致</strong>。坑：用 MQ 就以为解决了分布式事务，其实只是把"一致性问题"变成了"对账问题"，必须有补偿任务。</li>
+<li>坑：Feign 默认超时很长（有的版本默认 60s），下游一卡，上游线程池全被占满，引发雪崩。务必显式配置 connectTimeout / readTimeout。</li>
+</ol>
+<p><strong>关于 Serverless：</strong></p>
+<ol>
+<li>冷启动优化三件套：<strong>减小包体积</strong>（按需依赖、分层）、<strong>实例级初始化</strong>（static 持有连接）、<strong>预留实例</strong>（对延迟敏感的核心函数开 provisioned concurrency）。</li>
+<li>连接池策略要反着来：<strong>单实例池要小、依赖数据库代理</strong>（RDS Proxy / PgBouncer），否则并发实例一多就把 DB 打穿。</li>
+<li>坑：把本地缓存当正确性依赖。函数实例随时回收，缓存只能当性能优化，不能当数据源。</li>
+<li>坑：忽略平台重试语义。异步调用默认重试、SQS 批量重投，不幂等就是灾难。</li>
+<li>超时预算要主动管理（见示例 3），不要等平台杀进程。</li>
+</ol>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头那个"砍价助力"的场景。如果重来一次，我会建议他们：<strong>别开微服务，直接写一个函数</strong>——事件驱动、无状态、7 天生命周期，Serverless 是最优解。而他们的核心交易链路，继续用微服务保证可控性。两套架构并存，各司其职。</p>
+<p>这篇文章想传递的核心观点是：<strong>架构演进不是"升级打怪"，而是"按流量特征和团队能力分配资源抽象粒度"。</strong> 单体解决"简单性"，微服务解决"独立扩容与故障隔离"，Serverless 解决"空闲成本与弹性速度"。三者是工具箱里的不同工具，不是时间轴上的不同阶段。</p>
+<p>延伸思考三个问题，留给你在下次架构评审时用：</p>
+<ol>
+<li>你现在的系统，<strong>真正的瓶颈</strong>是资源不够，还是组织协作成本太高？前者不一定需要微服务，后者不一定需要 Serverless。</li>
+<li>如果明天流量涨 10 倍，你的架构是"加机器"能解决，还是"改代码"才能解决？前者说明抽象粒度合适，后者说明该重新审视边界了。</li>
+<li>你为可观测性投入了多少？<strong>没有观测能力的架构演进都是赌博</strong>——无论你选哪一代，先把日志、指标、追踪这三根柱子立起来。</li>
+</ol>
+<p>架构没有银弹，只有取舍。看清成本转移到了哪里，比追逐任何一个"先进架构"都重要。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>

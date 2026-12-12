@@ -804,6 +804,13 @@
       "subtopic": "多模态 Agent：让 Agent 看懂图、听懂话、会操作",
       "date": "2026-12-11",
       "url": "/2026/12/11/从-能聊-到-能干活-：拆解多模态 Agent 的感知-行动闭环，为什么 90% 的实现都卡在工具编排这一层/"
+    },
+    {
+      "title": "别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍",
+      "category": "architecture",
+      "subtopic": "云原生架构：从单体到微服务再到 Serverless",
+      "date": "2026-12-12",
+      "url": "/2026/12/12/别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍/"
     }
   ],
   "used_subtopics": {
@@ -981,6 +988,7 @@
     "pytest 插件开发与自定义 Fixture 深度实践": "d37697af4dd1fc7ae5d3e3f4a9f34054dfc694fb7c0dd026fe9dfd62f461ba22",
     "K8s 资源配额与 QoS：request/limit 的科学配置": "81e1fd89bc1a745e56face74c1965b8aa82480a3e9edf6e9ff42b9936e17ed80",
     "Elasticsearch 倒排索引与全文检索原理": "5b3c3db09ea312c4f234a7c036299b5a186eb1ef1f8cac09aa7d3e325e9f9e39",
-    "多模态 Agent：让 Agent 看懂图、听懂话、会操作": "16bb6bb6ef303374edb6d1a2d67f8d00d3bd724aac0839ce8cac61643ff50922"
+    "多模态 Agent：让 Agent 看懂图、听懂话、会操作": "16bb6bb6ef303374edb6d1a2d67f8d00d3bd724aac0839ce8cac61643ff50922",
+    "云原生架构：从单体到微服务再到 Serverless": "3bf63406f21e9d48a187a250c537e67b289dc5a9c8dedcdcba69fcecb420f449"
   }
 }
