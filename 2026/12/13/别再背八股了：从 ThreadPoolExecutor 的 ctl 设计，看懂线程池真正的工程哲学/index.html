@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学 | 小曾博客</title>
+  <meta name="description" content="别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学 引言 先说一个我亲身经历的线上事故。 某年双十一压测，一个核心订单服务在 QPS 冲上 3000 后开始雪崩。日志里没有任何异常堆栈，CPU 也不高，GC 也正常，但接口 RT 从 50ms 飙到 5s，最后大面积超时。排查了两小时，最后定位到一行代码： ExecutorService pool =">
+  <meta name="keywords" content="java,jvm,Spring,concurrency,source-code">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学">
+  <meta name="twitter:description" content="别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学 引言 先说一个我亲身经历的线上事故。 某年双十一压测，一个核心订单服务在 QPS 冲上 3000 后开始雪崩。日志里没有任何异常堆栈，CPU 也不高，GC 也正常，但接口 RT 从 50ms 飙到 5s，最后大面积超时。排查了两小时，最后定位到一行代码： ExecutorService pool =">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=9780">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学 引言 先说一个我亲身经历的线上事故。 某年双十一压测，一个核心订单服务在 QPS 冲上 3000 后开始雪崩。日志里没有任何异常堆栈，CPU 也不高，GC 也正常，但接口 RT 从 50ms 飙到 5s，最后大面积超时。排查了两小时，最后定位到一行代码： ExecutorService pool =">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=9780">
+  <meta property="article:published_time" content="2026-12-13T11:32:08.000Z">
+  <meta property="article:modified_time" content="2026-12-13T11:32:08.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别再背八股了-从-ThreadPoolExecutor-的-ctl-设计-看懂线程池真正的工程哲学"><span class="toc-text">别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-把线程池想象成一家餐厅"><span class="toc-text">核心概念：把线程池想象成一家餐厅</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码深度分析-ctl-字段的位运算艺术"><span class="toc-text">源码深度分析：ctl 字段的位运算艺术</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#ctl-一个-int-装下两个状态"><span class="toc-text">ctl：一个 int 装下两个状态</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#execute-三段式派发逻辑"><span class="toc-text">execute：三段式派发逻辑</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#addWorker-Worker-的-AQS-设计"><span class="toc-text">addWorker：Worker 的 AQS 设计</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#runWorker-线程复用的循环"><span class="toc-text">runWorker：线程复用的循环</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码-三个可运行的完整示例"><span class="toc-text">实战代码：三个可运行的完整示例</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例一-自定义有界队列-拒绝策略-复现并修复开篇事故"><span class="toc-text">示例一：自定义有界队列 + 拒绝策略，复现并修复开篇事故</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例二-手写一个简易线程池-理解-ctl-与-Worker-的本质"><span class="toc-text">示例二：手写一个简易线程池，理解 ctl 与 Worker 的本质</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例三-Spring-环境下的线程池配置与监控"><span class="toc-text">示例三：Spring 环境下的线程池配置与监控</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-ThreadPoolExecutor-vs-虚拟线程-vs-其他池化方案"><span class="toc-text">方案对比：ThreadPoolExecutor vs 虚拟线程 vs 其他池化方案</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=9780)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-13"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-13</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-13"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-13</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">java</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别再背八股了-从-ThreadPoolExecutor-的-ctl-设计-看懂线程池真正的工程哲学"><a href="#别再背八股了-从-ThreadPoolExecutor-的-ctl-设计-看懂线程池真正的工程哲学" class="headerlink" title="别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学"></a>别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>先说一个我亲身经历的线上事故。</p>
+<p>某年双十一压测，一个核心订单服务在 QPS 冲上 3000 后开始雪崩。日志里没有任何异常堆栈，CPU 也不高，GC 也正常，但接口 RT 从 50ms 飙到 5s，最后大面积超时。排查了两小时，最后定位到一行代码：</p>
+<figure class="highlight java"><pre><code class="language-java">ExecutorService pool = Executors.newFixedThreadPool(50);</code></pre></figure>
+<p>看起来人畜无害，对吧？问题在于这个池子被用来执行<strong>下游 RPC 调用</strong>，而下游某个依赖在压测时变慢，导致 50 个线程全部卡在 IO 上。<code>newFixedThreadPool</code> 的底层队列是 <code>LinkedBlockingQueue</code>，<strong>无界队列</strong>，于是任务源源不断堆进来，堆到 OOM 前一刻，整个服务的内存被任务对象撑爆，Full GC 频繁，最终拖垮一切。</p>
+<p>这个故事里藏着三个经典陷阱：<strong>无界队列、无拒绝策略感知、线程数拍脑袋</strong>。而这三个陷阱的答案，全部藏在 <code>ThreadPoolExecutor</code> 的源码里——尤其是那个被无数人背过、却极少有人真正理解的 <code>ctl</code> 字段。</p>
+<p>这篇文章不打算再重复"核心线程数、最大线程数、阻塞队列"这种入门八股。我们要钻进 <code>ctl</code> 的位运算、<code>execute</code> 的三段式派发逻辑、<code>Worker</code> 的 AQS 设计，把这些设计背后的工程权衡讲透。看完你会有一种感觉：<strong>Doug Lea 写的不是代码，是一套关于"资源如何被调度"的哲学</strong>。</p>
+<hr>
+<h2 id="核心概念-把线程池想象成一家餐厅"><a href="#核心概念-把线程池想象成一家餐厅" class="headerlink" title="核心概念：把线程池想象成一家餐厅"></a>核心概念：把线程池想象成一家餐厅</h2>
+<p>线程池的本质，是<strong>用有限的资源，处理不可预测的请求洪流</strong>。这个描述和一家餐厅的经营逻辑完全一致。</p>
+<table>
+<thead>
+<tr>
+<th>线程池概念</th>
+<th>餐厅类比</th>
+<th>关键点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>核心线程数 <code>corePoolSize</code></td>
+<td>常驻厨师</td>
+<td>即使没客人也保留，随时待命</td>
+</tr><tr>
+<td>最大线程数 <code>maximumPoolSize</code></td>
+<td>临时工上限</td>
+<td>高峰期能叫来的帮手总数上限</td>
+</tr><tr>
+<td>阻塞队列 <code>workQueue</code></td>
+<td>待做订单的号牌架</td>
+<td>厨师忙时订单放这里排队</td>
+</tr><tr>
+<td>拒绝策略 <code>RejectedExecutionHandler</code></td>
+<td>门口保安</td>
+<td>号牌架满了、临时工也叫不到了，怎么办</td>
+</tr><tr>
+<td>空闲存活时间 <code>keepAliveTime</code></td>
+<td>临时工下班时间</td>
+<td>闲下来多久让临时工走人</td>
+</tr></tbody></table>
+<p>但餐厅类比有个容易误导的地方：<strong>很多人以为流程是"核心厨师满了 → 加临时工 → 再加就排队"</strong>。错。真实流程恰好反直觉：</p>
+<blockquote>
+<p><strong>核心厨师满了 → 订单先塞进号牌架排队 → 号牌架也塞满了 → 才去叫临时工 → 临时工也叫满了 → 保安拒绝。</strong></p>
+</blockquote>
+<p>这个"先排队、后扩容"的顺序，是 <code>ThreadPoolExecutor</code> 最反直觉、也最容易被误解的设计。为什么这么设计？后面源码分析会揭晓。</p>
+<p>技术定义上，<code>ThreadPoolExecutor</code> 是一个<strong>生产者-消费者模型 + 生命周期管理 + 状态机</strong>的组合体。它要同时解决四个问题：任务如何入队、线程如何复用、池子如何优雅关闭、状态如何并发安全地维护。而 <code>ctl</code> 这个字段，就是后两个问题的答案。</p>
+<hr>
+<h2 id="源码深度分析-ctl-字段的位运算艺术"><a href="#源码深度分析-ctl-字段的位运算艺术" class="headerlink" title="源码深度分析：ctl 字段的位运算艺术"></a>源码深度分析：ctl 字段的位运算艺术</h2>
+<h3 id="ctl-一个-int-装下两个状态"><a href="#ctl-一个-int-装下两个状态" class="headerlink" title="ctl：一个 int 装下两个状态"></a>ctl：一个 int 装下两个状态</h3>
+<p>打开 <code>ThreadPoolExecutor</code> 的源码，第一眼看到的就是这个：</p>
+<figure class="highlight java"><pre><code class="language-java">// 主池控制状态 ctl：用高 3 位存运行状态，低 29 位存工作线程数
+private final AtomicInteger ctl = new AtomicInteger(ctlOf(RUNNING, 0));
+
+private static final int COUNT_BITS = Integer.SIZE - 3;      // 29
+private static final int CAPACITY   = (1 &lt;&lt; COUNT_BITS) - 1; // 00011111...111 (29个1)
+
+// 运行状态（高 3 位）
+private static final int RUNNING    = -1 &lt;&lt; COUNT_BITS; // 111 000...000
+private static final int SHUTDOWN   =  0 &lt;&lt; COUNT_BITS; // 000 000...000
+private static final int STOP       =  1 &lt;&lt; COUNT_BITS; // 001 000...000
+private static final int TIDYING    =  2 &lt;&lt; COUNT_BITS; // 010 000...000
+private static final int TERMINATED =  3 &lt;&lt; COUNT_BITS; // 011 000...000
+
+// 打包与拆包
+private static int ctlOf(int rs, int wc) { return rs | wc; }
+private static int runStateOf(int c)     { return c &amp; ~CAPACITY; } // 取高3位
+private static int workerCountOf(int c)  { return c &amp; CAPACITY; }  // 取低29位</code></pre></figure>
+<p><strong>一个 32 位 int，高 3 位装状态，低 29 位装线程数</strong>。为什么这么设计？</p>
+<p>因为线程池的状态和线程数<strong>必须原子地一起变更</strong>。假设你用两个独立字段 <code>volatile int state</code> 和 <code>AtomicInteger workerCount</code>，那么在"关闭池子"和"增加线程"并发发生时，就会出现经典的中间态撕裂：状态已经是 STOP 了，但线程数还在涨——这会导致关闭后还有新线程被创建，任务在已停止的池子里执行，逻辑彻底乱套。</p>
+<p>用一个 <code>AtomicInteger</code> 打包，配合 CAS，就能保证<strong>状态迁移与线程数变更的原子性</strong>。这是并发设计里的经典手法：<strong>用位域压缩状态，用单个原子变量换取多字段的一致性</strong>。</p>
+<blockquote>
+<p>类比：一家餐厅的"营业中/打烊"牌子和"当前在岗人数"如果写两块黑板，就会出现"牌子翻了但人还在进"的混乱。写在同一块板上，翻牌子时顺便改人数，才不会有中间态。</p>
+</blockquote>
+<h3 id="execute-三段式派发逻辑"><a href="#execute-三段式派发逻辑" class="headerlink" title="execute：三段式派发逻辑"></a>execute：三段式派发逻辑</h3>
+<p><code>execute</code> 是线程池的心脏，只有短短几行，但信息密度极高：</p>
+<figure class="highlight java"><pre><code class="language-java">public void execute(Runnable command) {
+    if (command == null)
+        throw new NullPointerException();
+
+    int c = ctl.get();
+    // 第一段：工作线程数 &lt; 核心线程数，直接开新线程
+    if (workerCountOf(c) &lt; corePoolSize) {
+        if (addWorker(command, true))
+            return;
+        c = ctl.get(); // 添加失败（并发下可能已被别人加满），重新读取
+    }
+
+    // 第二段：池子还在 RUNNING，任务入队
+    if (isRunning(c) &amp;&amp; workQueue.offer(command)) {
+        int recheck = ctl.get();
+        // 入队后二次检查：如果池子已被关闭，回滚任务
+        if (!isRunning(recheck) &amp;&amp; remove(command))
+            reject(command);
+        // 如果线程数为 0（核心线程可能因 keepAlive 被回收），补一个线程
+        else if (workerCountOf(recheck) == 0)
+            addWorker(null, false);
+    }
+    // 第三段：入队失败（队列满），尝试开非核心线程
+    else if (!addWorker(command, false))
+        reject(command); // 非核心也开不了，拒绝
+}</code></pre></figure>
+<p>这段代码值得逐段拆解：</p>
+<p><strong>第一段</strong>：核心线程优先。注意 <code>addWorker(command, true)</code> 的第二个参数 <code>true</code> 表示"以核心线程身份创建"。如果失败（通常是因为并发竞争导致 workerCount 已超过 core），则重新读 ctl 继续往下走。</p>
+<p><strong>第二段</strong>：入队。这里有几个精妙之处：</p>
+<ul>
+<li><code>isRunning(c)</code> 检查是必须的——如果池子已 SHUTDOWN，新任务不能入队，否则任务永远得不到执行（SHUTDOWN 状态会处理已入队的任务，但不再接受新任务）。</li>
+</ul>
+<ul>
+<li><strong>入队成功后的二次检查 <code>recheck</code></strong> 是并发安全的精髓。因为 <code>offer</code> 和 <code>recheck</code> 之间，可能有别的线程把池子关了。如果关了，要把刚入队的任务 <code>remove</code> 掉并拒绝，否则这个任务会"卡"在队列里，永远等不到线程。</li>
+</ul>
+<ul>
+<li><code>workerCountOf(recheck) == 0</code> 的补线程逻辑，处理的是一个极端场景：所有核心线程都因为 <code>allowCoreThreadTimeOut</code> 被回收了，队列里有任务却没有线程消费。这时必须补一个。</li>
+</ul>
+<p><strong>第三段</strong>：队列满了，开非核心线程。开不了就拒绝。</p>
+<p>用流程图表示这个决策树：</p>
+<div class="mermaid">
+graph TD
+    A[execute 提交任务] --> B{workerCount < corePoolSize?}
+    B -->|是| C[addWorker 创建核心线程]
+    C --> D{创建成功?}
+    D -->|是| Z[任务开始执行]
+    D -->|否| E[重新读取 ctl]
+    B -->|否| E
+    E --> F{池子 RUNNING 且 入队成功?}
+    F -->|是| G[入队后二次检查]
+    G --> H{池子已关闭?}
+    H -->|是| I[remove 任务并 reject]
+    H -->|否| J{workerCount == 0?}
+    J -->|是| K[补一个空 Worker]
+    J -->|否| Z
+    F -->|否| L[addWorker 创建非核心线程]
+    L --> M{创建成功?}
+    M -->|是| Z
+    M -->|否| N[reject 拒绝任务]
+</div>
+<p>现在回到那个"反直觉"的问题：<strong>为什么核心满了不先扩容，而是先排队？</strong></p>
+<p>因为在 Doug Lea 的设计哲学里，<strong>线程是昂贵资源，队列是廉价缓冲</strong>。创建线程涉及栈分配、系统调用、上下文切换成本。如果核心线程刚满就急着扩容，那"核心线程数"这个配置就失去了意义——它本该是"我愿意长期养着的常驻兵力"。先排队，是在赌"现有线程很快能消化掉"。只有当队列都堆满、说明积压严重时，才值得付出创建线程的代价去扩容。这是一种<strong>成本敏感的懒扩容策略</strong>。</p>
+<h3 id="addWorker-Worker-的-AQS-设计"><a href="#addWorker-Worker-的-AQS-设计" class="headerlink" title="addWorker：Worker 的 AQS 设计"></a>addWorker：Worker 的 AQS 设计</h3>
+<p><code>addWorker</code> 负责真正创建线程。它的核心是 <code>Worker</code> 这个内部类，而 <code>Worker</code> 继承自 <code>AbstractQueuedSynchronizer</code>（AQS）：</p>
+<figure class="highlight java"><pre><code class="language-java">private final class Worker extends AbstractQueuedSynchronizer implements Runnable {
+    final Thread thread;
+    Runnable firstTask;
+    volatile long completedTasks;
+
+    Worker(Runnable firstTask) {
+        setState(-1); // 初始状态 -1，禁止在 runWorker 前被中断
+        this.firstTask = firstTask;
+        this.thread = getThreadFactory().newThread(this);
+    }
+
+    public void run() {
+        runWorker(this);
+    }
+
+    // 独占锁：state 0=未锁定，1=已锁定
+    protected boolean tryAcquire(int unused) {
+        if (compareAndSetState(0, 1)) {
+            setExclusiveOwnerThread(Thread.currentThread());
+            return true;
+        }
+        return false;
+    }
+    protected boolean tryRelease(int unused) {
+        setExclusiveOwnerThread(null);
+        setState(0);
+        return true;
+    }
+    public void lock()   { acquire(1); }
+    public void unlock() { release(1); }
+}</code></pre></figure>
+<p><strong>为什么 Worker 要基于 AQS 实现一把不可重入的独占锁？</strong></p>
+<p>答案藏在 <code>shutdown</code> 的逻辑里。当线程池要中断空闲线程时，需要判断"这个 Worker 现在是不是正在执行任务"。判断方式就是 <code>tryLock</code>：</p>
+<figure class="highlight java"><pre><code class="language-java">// interruptIdleWorkers 中的关键判断
+if (!t.isInterrupted() &amp;&amp; w.tryLock()) {
+    try {
+        t.interrupt();
+    } catch (SecurityException ignore) {
+    } finally {
+        w.unlock();
+    }
+}</code></pre></figure>
+<ul>
+<li>如果 <code>tryLock()</code> 成功，说明 Worker 当前<strong>没有持有锁</strong>，即处于空闲状态（<code>runWorker</code> 在执行任务时会先 <code>lock</code>，任务结束才 <code>unlock</code>），可以安全中断。</li>
+</ul>
+<ul>
+<li>如果 <code>tryLock()</code> 失败，说明 Worker 正在跑任务，<strong>不能中断</strong>，跳过。</li>
+</ul>
+<p>这把锁的设计极其巧妙：<strong>用锁的持有状态来表达"线程是否在忙"</strong>。如果不用锁，而是用一个 <code>volatile boolean busy</code> 标志，那么"判断忙闲"和"中断线程"之间会有竞态——刚判断完空闲，任务就来了，中断就误伤了正在执行的任务。锁把这两步合并成了原子的临界区。</p>
+<p>另外注意 <code>Worker</code> 构造函数里的 <code>setState(-1)</code>。初始 state 为 -1 时，<code>tryAcquire</code> 的 <code>compareAndSetState(0, 1)</code> 会失败，意味着<strong>在 <code>runWorker</code> 真正启动前，这个 Worker 不会被 <code>shutdownNow</code> 之类的中断逻辑误判为可中断</strong>。这是一个防误伤的细节。</p>
+<h3 id="runWorker-线程复用的循环"><a href="#runWorker-线程复用的循环" class="headerlink" title="runWorker：线程复用的循环"></a>runWorker：线程复用的循环</h3>
+<p>线程复用的核心在 <code>runWorker</code>：</p>
+<figure class="highlight java"><pre><code class="language-java">final void runWorker(Worker w) {
+    Thread wt = Thread.currentThread();
+    Runnable task = w.firstTask;
+    w.firstTask = null;
+    w.unlock(); // 允许中断（对应构造时的 setState(-1)）
+    boolean completedAbruptly = true;
+    try {
+        // 关键循环：先执行 firstTask，然后不断从队列取任务
+        while (task != null || (task = getTask()) != null) {
+            w.lock(); // 标记为&quot;忙&quot;
+            // 检查池子是否已 STOP，若是则确保线程被中断
+            if ((runStateAtLeast(ctl.get(), STOP) ||
+                 (Thread.interrupted() &amp;&amp; runStateAtLeast(ctl.get(), STOP))) &amp;&amp;
+                !wt.isInterrupted())
+                wt.interrupt();
+            try {
+                beforeExecute(wt, task);
+                try {
+                    task.run();
+                    afterExecute(task, null);
+                } catch (Throwable ex) {
+                    afterExecute(task, ex);
+                    throw ex;
+                }
+            } finally {
+                task = null;
+                w.completedTasks++;
+                w.unlock(); // 标记为&quot;闲&quot;
+            }
+        }
+        completedAbruptly = false;
+    } finally {
+        processWorkerExit(w, completedAbruptly);
+    }
+}</code></pre></figure>
+<p>这就是"线程复用"的真相：<strong>不是线程能执行多个任务，而是一个 <code>while</code> 循环不断从队列里 <code>getTask()</code>，任务只是循环体里的一次 <code>task.run()</code></strong>。线程本身从头到尾只有那一个，只是"跑完一个任务不退出，继续拿下一个"。</p>
+<p><code>getTask()</code> 里则是 <code>keepAliveTime</code> 和 <code>allowCoreThreadTimeOut</code> 的用武之地：用 <code>workQueue.poll(keepAliveTime, NANOSECONDS)</code> 带超时地取任务，超时返回 null，循环退出，线程自然消亡——这就是"临时工下班"。</p>
+<hr>
+<h2 id="实战代码-三个可运行的完整示例"><a href="#实战代码-三个可运行的完整示例" class="headerlink" title="实战代码：三个可运行的完整示例"></a>实战代码：三个可运行的完整示例</h2>
+<h3 id="示例一-自定义有界队列-拒绝策略-复现并修复开篇事故"><a href="#示例一-自定义有界队列-拒绝策略-复现并修复开篇事故" class="headerlink" title="示例一：自定义有界队列 + 拒绝策略，复现并修复开篇事故"></a>示例一：自定义有界队列 + 拒绝策略，复现并修复开篇事故</h3>
+<figure class="highlight java"><pre><code class="language-java">import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 演示：有界队列 + 自定义拒绝策略，避免无界队列 OOM
+ */
+public class BoundedPoolDemo {
+
+    // 自定义线程工厂：给线程起有意义的名字，便于线上排查
+    static class NamedThreadFactory implements ThreadFactory {
+        private final AtomicInteger seq = new AtomicInteger(1);
+        private final String prefix;
+        NamedThreadFactory(String prefix) { this.prefix = prefix; }
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, prefix + &quot;-&quot; + seq.getAndIncrement());
+            t.setDaemon(false);
+            // 未捕获异常处理器，避免任务异常被静默吞掉
+            t.setUncaughtExceptionHandler((thread, ex) -&gt;
+                    System.err.println(&quot;[&quot; + thread.getName() + &quot;] 未捕获异常: &quot; + ex));
+            return t;
+        }
+    }
+
+    // 自定义拒绝策略：记录指标 + 降级返回，而不是抛异常打爆调用方
+    static class MetricRejectPolicy implements RejectedExecutionHandler {
+        private final AtomicInteger rejectedCount = new AtomicInteger();
+        @Override
+        public void rejectedExecution(Runnable r, ThreadPoolExecutor e) {
+            int total = rejectedCount.incrementAndGet();
+            // 真实场景：这里打点到 Prometheus / Micrometer
+            System.err.println(&quot;任务被拒绝，累计拒绝数=&quot; + total
+                    + &quot;，队列大小=&quot; + e.getQueue().size()
+                    + &quot;，活跃线程=&quot; + e.getActiveCount());
+            // 降级：可以落盘、可以返回兜底结果，这里仅演示
+        }
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        // 关键：有界队列 200，最多 8 线程，满了就拒绝
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                4,                              // core：常驻 4 个
+                8,                              // max：峰值最多 8 个
+                60L, TimeUnit.SECONDS,          // 非核心线程空闲 60s 回收
+                new ArrayBlockingQueue&lt;&gt;(200),  // 有界队列，防止无限堆积
+                new NamedThreadFactory(&quot;order-pool&quot;),
+                new MetricRejectPolicy()        // 自定义拒绝策略
+        );
+
+        // 提交 1000 个任务，必然触发拒绝
+        for (int i = 0; i &lt; 1000; i++) {
+            final int id = i;
+            try {
+                pool.execute(() -&gt; {
+                    try {
+                        Thread.sleep(10); // 模拟下游 RPC 慢调用
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+            } catch (RejectedExecutionException e) {
+                // 若用默认 AbortPolicy，这里会抛出，需调用方兜底
+                System.err.println(&quot;提交任务 &quot; + id + &quot; 被拒绝&quot;);
+            }
+        }
+
+        Thread.sleep(2000);
+        System.out.println(&quot;最终活跃线程数=&quot; + pool.getActiveCount()
+                + &quot;，已完成任务=&quot; + pool.getCompletedTaskCount());
+        pool.shutdown();
+    }
+}</code></pre></figure>
+<p><strong>要点</strong>：<code>ArrayBlockingQueue</code> 有界，配合自定义拒绝策略，把"无限堆积 OOM"转化为"可控的拒绝 + 可观测的指标"。这才是生产级线程池该有的样子。</p>
+<h3 id="示例二-手写一个简易线程池-理解-ctl-与-Worker-的本质"><a href="#示例二-手写一个简易线程池-理解-ctl-与-Worker-的本质" class="headerlink" title="示例二：手写一个简易线程池，理解 ctl 与 Worker 的本质"></a>示例二：手写一个简易线程池，理解 ctl 与 Worker 的本质</h3>
+<figure class="highlight java"><pre><code class="language-java">import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * 极简线程池：只保留核心机制，帮助理解 ThreadPoolExecutor 的设计
+ * 支持：核心线程复用、有界队列、拒绝、优雅关闭
+ */
+public class MiniThreadPool {
+
+    private final int coreSize;
+    private final int maxSize;
+    private final BlockingQueue&lt;Runnable&gt; queue;
+    private final ReentrantLock mainLock = new ReentrantLock();
+    private final AtomicInteger workerCount = new AtomicInteger(0);
+    private volatile boolean shutdown = false;
+
+    public MiniThreadPool(int coreSize, int maxSize, int queueCapacity) {
+        this.coreSize = coreSize;
+        this.maxSize = maxSize;
+        this.queue = new ArrayBlockingQueue&lt;&gt;(queueCapacity);
+    }
+
+    public void execute(Runnable task) {
+        if (task == null) throw new NullPointerException();
+        if (shutdown) throw new RejectedExecutionException(&quot;pool is shutdown&quot;);
+
+        // 与真实实现同构的三段式逻辑
+        if (workerCount.get() &lt; coreSize) {
+            if (addWorker(task)) return;
+        }
+        if (!shutdown &amp;&amp; queue.offer(task)) {
+            return;
+        }
+        if (!addWorker(task)) {
+            throw new RejectedExecutionException(&quot;queue full &amp; max reached&quot;);
+        }
+    }
+
+    private boolean addWorker(Runnable firstTask) {
+        mainLock.lock();
+        try {
+            if (workerCount.get() &gt;= maxSize) return false;
+            workerCount.incrementAndGet();
+            Thread t = new Thread(() -&gt; {
+                Runnable task = firstTask;
+                try {
+                    while (task != null || (task = queue.poll()) != null) {
+                        try {
+                            task.run();
+                        } catch (Throwable ex) {
+                            // 任务异常不影响线程存活，与真实实现一致
+                            System.err.println(&quot;task error: &quot; + ex);
+                        }
+                        task = null;
+                        if (shutdown &amp;&amp; queue.isEmpty()) break;
+                    }
+                } finally {
+                    workerCount.decrementAndGet();
+                }
+            }, &quot;mini-pool-&quot; + workerCount.get());
+            t.start();
+            return true;
+        } finally {
+            mainLock.unlock();
+        }
+    }
+
+    public void shutdown() {
+        shutdown = true;
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        MiniThreadPool pool = new MiniThreadPool(2, 4, 10);
+        for (int i = 0; i &lt; 20; i++) {
+            final int id = i;
+            try {
+                pool.execute(() -&gt; System.out.println(
+                        Thread.currentThread().getName() + &quot; 执行任务 &quot; + id));
+            } catch (RejectedExecutionException e) {
+                System.out.println(&quot;任务 &quot; + id + &quot; 被拒绝&quot;);
+            }
+        }
+        Thread.sleep(1000);
+        pool.shutdown();
+    }
+}</code></pre></figure>
+<p><strong>要点</strong>：这个 60 行的迷你池，把 <code>execute</code> 的三段式、<code>Worker</code> 的循环复用、<code>shutdown</code> 的优雅退出都还原了。你会发现真实 <code>ThreadPoolExecutor</code> 的复杂度，主要花在<strong>并发安全的细节</strong>（ctl 原子性、Worker 锁、状态机）上，而非业务逻辑本身。</p>
+<h3 id="示例三-Spring-环境下的线程池配置与监控"><a href="#示例三-Spring-环境下的线程池配置与监控" class="headerlink" title="示例三：Spring 环境下的线程池配置与监控"></a>示例三：Spring 环境下的线程池配置与监控</h3>
+<figure class="highlight java"><pre><code class="language-java">import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Spring 中推荐用 ThreadPoolTaskExecutor 封装，但底层仍是 ThreadPoolExecutor
+ */
+@Configuration
+public class ThreadPoolConfig {
+
+    @Bean(&quot;orderExecutor&quot;)
+    public ThreadPoolTaskExecutor orderExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(8);
+        executor.setMaxPoolSize(32);
+        executor.setQueueCapacity(500);       // 有界队列
+        executor.setKeepAliveSeconds(60);
+        executor.setThreadNamePrefix(&quot;order-exec-&quot;);
+        // 拒绝策略：由调用线程执行，形成天然背压（CallerRunsPolicy）
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        // 关键：关闭时等待任务完成，避免丢任务
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
+
+    // 定时打印线程池指标，接入监控系统
+    @Bean
+    public Object poolMetrics(@org.springframework.beans.factory.annotation.Qualifier(&quot;orderExecutor&quot;)
+                              ThreadPoolTaskExecutor executor) {
+        return new Object() {
+            @org.springframework.scheduling.annotation.Scheduled(fixedRate = 10000)
+            public void report() {
+                ThreadPoolExecutor p = executor.getThreadPoolExecutor();
+                System.out.printf(&quot;pool=%s active=%d poolSize=%d queue=%d completed=%d%n&quot;,
+                        &quot;orderExecutor&quot;, p.getActiveCount(), p.getPoolSize(),
+                        p.getQueue().size(), p.getCompletedTaskCount());
+            }
+        };
+    }
+}</code></pre></figure>
+<p><strong>要点</strong>：Spring 的 <code>ThreadPoolTaskExecutor</code> 只是 <code>ThreadPoolExecutor</code> 的包装，配置项一一对应。<code>CallerRunsPolicy</code> 是一个被低估的策略——它让提交任务的线程自己执行，天然形成<strong>背压</strong>，把压力反推回上游，避免任务丢失。但要注意：如果提交方是 Tomcat 的 IO 线程，它被占住会影响吞吐，需权衡。</p>
+<hr>
+<h2 id="方案对比-ThreadPoolExecutor-vs-虚拟线程-vs-其他池化方案"><a href="#方案对比-ThreadPoolExecutor-vs-虚拟线程-vs-其他池化方案" class="headerlink" title="方案对比：ThreadPoolExecutor vs 虚拟线程 vs 其他池化方案"></a>方案对比：ThreadPoolExecutor vs 虚拟线程 vs 其他池化方案</h2>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>核心机制</th>
+<th>优点</th>
+<th>缺点</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ThreadPoolExecutor</code></td>
+<td>固定/弹性平台线程 + 队列</td>
+<td>成熟、可控、可观测</td>
+<td>线程昂贵，IO 密集场景易被占满</td>
+<td>CPU 密集、需限流的场景</td>
+</tr><tr>
+<td><code>Executors.newVirtualThreadPerTaskExecutor</code> (JDK21+)</td>
+<td>每个任务一个虚拟线程</td>
+<td>IO 密集场景吞吐极高、无需调参</td>
+<td>无法池化复用、需注意 pinning</td>
+<td>高并发 IO（RPC、DB）</td>
+</tr><tr>
+<td><code>ForkJoinPool</code></td>
+<td>工作窃取 + 分治</td>
+<td>递归任务、并行流高效</td>
+<td>不适合阻塞 IO</td>
+<td>计算密集型分治</td>
+</tr><tr>
+<td><code>ScheduledThreadPoolExecutor</code></td>
+<td>延迟/周期队列</td>
+<td>定时任务</td>
+<td>单线程调度瓶颈</td>
+<td>定时、重试</td>
+</tr></tbody></table>
+<p><strong>关键结论</strong>：<code>ThreadPoolExecutor</code> 的"先排队后扩容"哲学，在<strong>平台线程昂贵</strong>的前提下是合理的。但 JDK21 的虚拟线程彻底改变了成本模型——创建虚拟线程几乎零成本，于是"池化"本身变得不再必要。这也是为什么 JDK21 后，<strong>IO 密集场景首选虚拟线程，CPU 密集场景才用传统线程池</strong>。</p>
+<p>但别急着全量切换。虚拟线程有两个坑：一是 <code>synchronized</code> 块内阻塞会导致 <strong>pinning</strong>（JDK21 中虚拟线程被 pin 在载体线程上），二是某些 native 调用（如 JDBC 驱动老版本）不感知虚拟线程。所以在迁移前，务必压测验证。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p><strong>1. 永远不要用 <code>Executors</code> 的快捷工厂方法。</strong> <code>newFixedThreadPool</code> 和 <code>newSingleThreadExecutor</code> 用无界 <code>LinkedBlockingQueue</code>，<code>newCachedThreadPool</code> 用 <code>SynchronousQueue</code> + <code>Integer.MAX_VALUE</code> 最大线程数，都可能 OOM。阿里 Java 开发手册明确禁止，原因就在源码里。</p>
+<p><strong>2. 队列必须是有界的。</strong> 无界队列让拒绝策略永远不触发，等于把 OOM 风险藏起来。有界队列 + 合理的拒绝策略，才能把过载暴露成可观测的指标。</p>
+<p><strong>3. 线程数不是拍脑袋。</strong> 经验公式：</p>
+<ul>
+<li>CPU 密集：<code>N + 1</code>（N 为核数）</li>
+</ul>
+<ul>
+<li>IO 密集：<code>N * (1 + 等待时间/计算时间)</code></li>
+</ul>
+<p>但公式只是起点，<strong>最终值必须靠压测确定</strong>，并配合监控动态调整。</p>
+<p><strong>4. 拒绝策略要选对。</strong></p>
+<ul>
+<li><code>AbortPolicy</code>（默认）：抛异常，适合"宁可失败也不能丢"的场景</li>
+</ul>
+<ul>
+<li><code>CallerRunsPolicy</code>：背压，适合"可以慢但不能丢"，注意别阻塞关键线程</li>
+</ul>
+<ul>
+<li><code>DiscardPolicy</code>：静默丢弃，<strong>生产环境慎用</strong>，会丢任务且无感知</li>
+</ul>
+<ul>
+<li>自定义：记录指标 + 降级，是生产环境最推荐的</li>
+</ul>
+<p><strong>5. 线程池要隔离。</strong> 不同业务（订单、支付、通知）用不同线程池，避免一个业务的慢调用拖垮全局。这是"舱壁模式"。</p>
+<p><strong>6. 一定要监控。</strong> <code>getActiveCount</code>、<code>getQueue().size()</code>、<code>getCompletedTaskCount()</code>、拒绝次数，这四个指标必须接入监控。线程池是"黑盒"，不监控就等于闭眼开车。</p>
+<p><strong>7. 优雅关闭。</strong> <code>shutdown()</code> 不会中断正在执行的任务，<code>shutdownNow()</code> 会。生产环境用 <code>shutdown()</code> + <code>awaitTermination()</code>，并设置合理的等待时间，避免丢任务。</p>
+<p><strong>8. 警惕 <code>ThreadLocal</code> 泄漏。</strong> 线程池的线程是复用的，任务里设置的 <code>ThreadLocal</code> 如果不清理，会污染下一个任务。务必在 <code>finally</code> 里 <code>remove()</code>。</p>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开篇的事故。那行 <code>Executors.newFixedThreadPool(50)</code> 的问题，本质是<strong>用错误的抽象掩盖了资源的真实约束</strong>——无界队列假装"容量无限"，最终把内存当作代价支付了。</p>
+<p><code>ThreadPoolExecutor</code> 的源码教给我们的，远不止几个参数：</p>
+<ul>
+<li><code>ctl</code> 的位运算，是<strong>用单原子变量守护多字段一致性</strong>的典范；</li>
+</ul>
+<ul>
+<li><code>execute</code> 的三段式，是<strong>成本敏感的懒扩容</strong>哲学；</li>
+</ul>
+<ul>
+<li><code>Worker</code> 的 AQS 锁，是<strong>用锁状态表达线程忙闲</strong>的巧妙抽象；</li>
+</ul>
+<ul>
+<li><code>runWorker</code> 的循环，揭示了<strong>线程复用的本质是"循环取任务"而非"线程多能"</strong>。</li>
+</ul>
+<p>这些设计的共同底色，是 Doug Lea 对<strong>资源有限性</strong>的敬畏。而 JDK21 虚拟线程的出现，正在重写这个前提——当线程不再昂贵，"池化"的意义就需要重新审视。</p>
+<p>所以我的建议是：<strong>把 <code>ThreadPoolExecutor</code> 的源码当成一面镜子，照见的是"如何在有限资源下做调度"这门永恒的手艺</strong>。这门手艺不会因为虚拟线程而消失，只是换了个舞台。理解了 <code>ctl</code>，你理解的不只是一个类，而是一种在约束中求最优的工程直觉。</p>
+<p>下一次，当你手滑敲下 <code>Executors.newXXX</code> 的时候，希望你能想起那个 <code>ArrayBlockingQueue</code> 和拒绝策略——它们不是麻烦，是护栏。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>

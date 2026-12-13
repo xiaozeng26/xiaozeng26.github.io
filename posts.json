@@ -1,5 +1,23 @@
 [
  {
+  "title": "别再背八股了：从 ThreadPoolExecutor 的 ctl 设计，看懂线程池真正的工程哲学",
+  "url": "/2026/12/13/%E5%88%AB%E5%86%8D%E8%83%8C%E5%85%AB%E8%82%A1%E4%BA%86%EF%BC%9A%E4%BB%8E%20ThreadPoolExecutor%20%E7%9A%84%20ctl%20%E8%AE%BE%E8%AE%A1%EF%BC%8C%E7%9C%8B%E6%87%82%E7%BA%BF%E7%A8%8B%E6%B1%A0%E7%9C%9F%E6%AD%A3%E7%9A%84%E5%B7%A5%E7%A8%8B%E5%93%B2%E5%AD%A6/",
+  "date": "2026-12-13",
+  "year": 2026,
+  "month": 12,
+  "day": 13,
+  "category": "java",
+  "tags": [
+   "java",
+   "jvm",
+   "Spring",
+   "concurrency",
+   "source-code"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=9780",
+  "excerpt": "引言 先说一个我亲身经历的线上事故。 某年双十一压测，一个核心订单服务在 QPS 冲上 3000 后开始雪崩。日志里没有任何异常堆栈，CPU 也不高，GC 也正常，但接口 RT 从 50ms 飙到 5s，最后大面积超时。排查了两小时，最后定位到一行代码： ExecutorService pool ="
+ },
+ {
   "title": "别急着上 Serverless：一张订单链路图，看清云原生三代架构的取舍",
   "url": "/2026/12/12/%E5%88%AB%E6%80%A5%E7%9D%80%E4%B8%8A%20Serverless%EF%BC%9A%E4%B8%80%E5%BC%A0%E8%AE%A2%E5%8D%95%E9%93%BE%E8%B7%AF%E5%9B%BE%EF%BC%8C%E7%9C%8B%E6%B8%85%E4%BA%91%E5%8E%9F%E7%94%9F%E4%B8%89%E4%BB%A3%E6%9E%B6%E6%9E%84%E7%9A%84%E5%8F%96%E8%88%8D/",
   "date": "2026-12-12",
