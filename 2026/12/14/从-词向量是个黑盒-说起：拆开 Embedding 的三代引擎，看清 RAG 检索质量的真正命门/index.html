@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>从"词向量是个黑盒"说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门 | 小曾博客</title>
+  <meta name="description" content="从\"词向量是个黑盒\"说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门 引言 先说一个我亲身踩过的坑。 去年帮一个团队做企业知识库 RAG，模型选的是当时口碑不错的开源 LLM，向量库用 FAISS，Embedding 直接调了某个\"通用\"模型。上线第一周，用户反馈：\"问'报销流程怎么走'，它给我返回了'采购合同审批流程'。\" 两条流程在业务上八竿子打不着，但在向量空间里">
+  <meta name="keywords" content="ai,machine-learning,deep-learning,llm,langchain,langgraph,rag">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="从"词向量是个黑盒"说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门">
+  <meta name="twitter:description" content="从\"词向量是个黑盒\"说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门 引言 先说一个我亲身踩过的坑。 去年帮一个团队做企业知识库 RAG，模型选的是当时口碑不错的开源 LLM，向量库用 FAISS，Embedding 直接调了某个\"通用\"模型。上线第一周，用户反馈：\"问'报销流程怎么走'，它给我返回了'采购合同审批流程'。\" 两条流程在业务上八竿子打不着，但在向量空间里">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=6290">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="从"词向量是个黑盒"说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="从\"词向量是个黑盒\"说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门 引言 先说一个我亲身踩过的坑。 去年帮一个团队做企业知识库 RAG，模型选的是当时口碑不错的开源 LLM，向量库用 FAISS，Embedding 直接调了某个\"通用\"模型。上线第一周，用户反馈：\"问'报销流程怎么走'，它给我返回了'采购合同审批流程'。\" 两条流程在业务上八竿子打不着，但在向量空间里">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=6290">
+  <meta property="article:published_time" content="2026-12-14T10:54:42.000Z">
+  <meta property="article:modified_time" content="2026-12-14T10:54:42.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#从-词向量是个黑盒-说起-拆开-Embedding-的三代引擎-看清-RAG-检索质量的真正命门"><span class="toc-text">从"词向量是个黑盒"说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-Embedding-到底是什么"><span class="toc-text">核心概念：Embedding 到底是什么</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#一个生活化类比-给每道菜打-口味坐标"><span class="toc-text">一个生活化类比：给每道菜打"口味坐标"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#技术定义与三代演进"><span class="toc-text">技术定义与三代演进</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析"><span class="toc-text">源码/原理深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第一代-Word2Vec-的两种-性格-CBOW-与-Skip-gram"><span class="toc-text">第一代：Word2Vec 的两种"性格"——CBOW 与 Skip-gram</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第二代-BERT-的句向量陷阱-为什么-CLS-不能直接用"><span class="toc-text">[CLS] 不能直接用">第二代：BERT 的句向量陷阱——为什么 [CLS] 不能直接用</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#第三代-对比学习-Sentence-Transformers-的核心魔法"><span class="toc-text">第三代：对比学习——Sentence-Transformers 的核心魔法</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码-三个可直接运行的示例"><span class="toc-text">实战代码：三个可直接运行的示例</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-用-gensim-训练-Word2Vec-并观察负采样效果"><span class="toc-text">示例 1：用 gensim 训练 Word2Vec，并观察负采样效果</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-用-Sentence-Transformers-微调一个领域句向量模型"><span class="toc-text">示例 2：用 Sentence-Transformers 微调一个领域句向量模型</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-构建一个带-模型选型对比-的最小-RAG-检索器"><span class="toc-text">示例 3：构建一个带"模型选型对比"的最小 RAG 检索器</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-三代模型-主流句向量模型怎么选"><span class="toc-text">方案对比：三代模型 + 主流句向量模型怎么选</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#三代模型横向对比"><span class="toc-text">三代模型横向对比</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#主流句向量模型选型-2026-视角"><span class="toc-text">主流句向量模型选型（2026 视角）</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-一定-一定-一定要做领域微调"><span class="toc-text">1. 一定、一定、一定要做领域微调</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-query-和-document-的-对称性-陷阱"><span class="toc-text">2. query 和 document 的"对称性"陷阱</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-向量归一化-余弦相似度"><span class="toc-text">3. 向量归一化 + 余弦相似度</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#4-维度与成本权衡"><span class="toc-text">4. 维度与成本权衡</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#5-评估集先行"><span class="toc-text">5. 评估集先行</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#6-别忽略-模型版本漂移"><span class="toc-text">6. 别忽略"模型版本漂移"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#7-chunk-策略与-Embedding-模型要匹配"><span class="toc-text">7. chunk 策略与 Embedding 模型要匹配</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=6290)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">从"词向量是个黑盒"说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-14"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-14</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-14"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-14</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">ai-ml</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="从-词向量是个黑盒-说起-拆开-Embedding-的三代引擎-看清-RAG-检索质量的真正命门"><a href="#从-词向量是个黑盒-说起-拆开-Embedding-的三代引擎-看清-RAG-检索质量的真正命门" class="headerlink" title="从"词向量是个黑盒"说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门"></a>从"词向量是个黑盒"说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>先说一个我亲身踩过的坑。</p>
+<p>去年帮一个团队做企业知识库 RAG，模型选的是当时口碑不错的开源 LLM，向量库用 FAISS，Embedding 直接调了某个"通用"模型。上线第一周，用户反馈："问'报销流程怎么走'，它给我返回了'采购合同审批流程'。"</p>
+<p>两条流程在业务上八竿子打不着，但在向量空间里距离极近——因为都包含"流程""审批"这类高频词。我们换了大模型、调了 chunk size、加了 rerank，收益都有限。最后定位到根因：<strong>Embedding 模型本身没被"训"过区分这两类语义</strong>。</p>
+<p>这件事让我意识到一个被严重低估的事实：<strong>在 RAG 系统里，LLM 决定"回答得好不好"，而 Embedding 决定"能不能找到正确答案"。前者是天花板，后者是地基。</strong> 地基歪了，上面装修再豪华也白搭。</p>
+<p>但市面上讲 Embedding 的文章，大多停在"Word2Vec 把词变成向量"这种层面，对"为什么它有效""三代模型到底差在哪""源码里那个 softmax 到底怎么算的"语焉不详。这篇文章我想做一件事：<strong>把 Embedding 从 Word2Vec 到 Sentence-Transformers 的三代引擎拆开给你看</strong>，既有源码级细节，也有可以直接跑的代码，最后落到 RAG 场景的最佳实践。</p>
+<hr>
+<h2 id="核心概念-Embedding-到底是什么"><a href="#核心概念-Embedding-到底是什么" class="headerlink" title="核心概念：Embedding 到底是什么"></a>核心概念：Embedding 到底是什么</h2>
+<h3 id="一个生活化类比-给每道菜打-口味坐标"><a href="#一个生活化类比-给每道菜打-口味坐标" class="headerlink" title="一个生活化类比：给每道菜打"口味坐标""></a>一个生活化类比：给每道菜打"口味坐标"</h3>
+<p>想象你是一家餐厅的采购经理，要给上千种食材做归类。你不会只写"苹果=水果"这种标签，而是会给每种食材打一组坐标：<strong>甜度、酸度、脆度、水分……</strong> 这样"苹果"和"梨"在坐标上很接近，"苹果"和"辣椒"离得很远。</p>
+<p>Embedding 就是这件事的数学版本：<strong>把离散的符号（词、句子、文档）映射到一个连续的高维向量空间，让"语义相近"的东西在空间里"距离相近"</strong>。维度就是坐标轴的数量——Word2Vec 常用 300 维，现代句子模型常用 384/768/1024 维。</p>
+<p>关键洞察是：<strong>这些坐标轴不是人手工定义的，而是模型从海量语料里"学"出来的</strong>。你没法指着某一维说"这是甜度"，但整体向量确实编码了语义结构。这就是它既是黑盒、又极其有用的原因。</p>
+<h3 id="技术定义与三代演进"><a href="#技术定义与三代演进" class="headerlink" title="技术定义与三代演进"></a>技术定义与三代演进</h3>
+<p>严格来说，Embedding 是一个映射函数 $f: X \rightarrow \mathbb{R}^d$，把输入空间 $X$（词表、句子集合、文档集合）映射到 $d$ 维实数空间，并满足：语义相似度与向量相似度（通常用余弦相似度）正相关。</p>
+<p>按"编码粒度"和"训练目标"划分，我把它分成三代：</p>
+<div class="mermaid">
+graph TD
+    A[第一代: 静态词向量<br/>Word2Vec / GloVe / FastText] --> B[第二代: 上下文词向量<br/>ELMo / BERT]
+    B --> C[第三代: 句子/文档向量<br/>Sentence-BERT / SimCSE / BGE / E5]
+    
+    A1[特点: 一词一向量<br/>无法处理多义词] -.-> A
+    B1[特点: 一词多向量<br/>但句向量需额外池化] -.-> B
+    C1[特点: 对比学习训练<br/>直接产出可检索句向量] -.-> C
+    
+    style A fill:#ffe6e6
+    style B fill:#fff4e6
+    style C fill:#e6ffe6
+</div>
+<ul>
+<li><strong>第一代（静态词向量）</strong>：Word2Vec、GloVe、FastText。一个词对应一个固定向量，"苹果"永远是同一个向量，无论说的是水果还是手机。</li>
+</ul>
+<ul>
+<li><strong>第二代（上下文词向量）</strong>：ELMo、BERT。同一个词在不同句子里有不同向量，解决了多义问题。但<strong>直接用 BERT 的 <code>[CLS]</code> 向量做句子相似度效果很差</strong>——这是后面要重点讲的坑。</li>
+</ul>
+<ul>
+<li><strong>第三代（句子/文档向量）</strong>：Sentence-BERT、SimCSE、以及今天的 BGE/E5/GTE 系列。用对比学习专门训练"句向量可直接用于检索"，是 RAG 时代的主力。</li>
+</ul>
+<hr>
+<h2 id="源码-原理深度分析"><a href="#源码-原理深度分析" class="headerlink" title="源码/原理深度分析"></a>源码/原理深度分析</h2>
+<p>这一节是全文核心。我们逐个拆解三代模型的训练目标，尤其是<strong>损失函数</strong>——因为模型的"性格"几乎全由损失函数决定。</p>
+<h3 id="第一代-Word2Vec-的两种-性格-CBOW-与-Skip-gram"><a href="#第一代-Word2Vec-的两种-性格-CBOW-与-Skip-gram" class="headerlink" title="第一代：Word2Vec 的两种"性格"——CBOW 与 Skip-gram"></a>第一代：Word2Vec 的两种"性格"——CBOW 与 Skip-gram</h3>
+<p>Word2Vec 的原始论文（Mikolov et al., 2013）提出两种架构：</p>
+<ul>
+<li><strong>CBOW（Continuous Bag-of-Words）</strong>：用上下文预测中心词。类比：给你一句话挖掉中间一个词，让你填空。</li>
+</ul>
+<ul>
+<li><strong>Skip-gram</strong>：用中心词预测上下文。类比：给你一个词，让你猜它周围可能出现哪些词。</li>
+</ul>
+<p>源码层面，以 Google 原版 C 实现（<code>word2vec.c</code>）为例，核心是<strong>层次 Softmax（Hierarchical Softmax）</strong> 或 <strong>负采样（Negative Sampling）</strong>。现代实现（如 gensim）几乎都用负采样，因为层次 Softmax 构建的霍夫曼树在超大词表上维护成本高。</p>
+<p>负采样的核心思想用一句话概括：<strong>把"多分类"（从几万个词里选出正确上下文词）降维成"二分类"（这个上下文词是真邻居还是随机噪声？）</strong>。</p>
+<p>原始 C 代码里，负采样的关键片段（简化后）是这样的：</p>
+<figure class="highlight c"><pre><code class="language-c">// word2vec.c 中负采样训练的核心逻辑（简化）
+for (d = 0; d &lt; negative + 1; d++) {
+    if (d == 0) {
+        target = word;        // 正样本：真实上下文词
+        label = 1;
+    } else {
+        next_random = next_random * (unsigned long long)25214903917 + 11;
+        target = sample_table[(next_random &gt;&gt; 16) % table_size]; // 按词频^0.75采样负样本
+        if (target == 0) target = next_random % (vocab_size - 1) + 1;
+        if (target == word) continue;  // 跳过恰好采到正样本的情况
+        label = 0;
+    }
+    // 计算梯度并更新 input 和 output 向量
+    ...
+}</code></pre></figure>
+<p>注意那个 <code>sample_table</code> 的构造——<strong>负样本不是均匀采样的，而是按词频的 0.75 次方采样</strong>。这个 0.75 是个经验魔数：它让高频词（"的""是"）被采到的概率降低，低频词被采到的概率相对提高，从而缓解高频词主导训练的问题。<strong>这个细节在很多教程里被略过，但它是 Word2Vec 效果好的隐形功臣之一。</strong></p>
+<p>Word2Vec 的致命局限也在这里：<strong>训练目标是"局部共现"，产出的向量天然偏向"可替换性"而非"语义相关性"</strong>。"苹果"和"梨"接近是因为它们常出现在相似上下文里，这没毛病；但"苹果"和"水果"的关系（上下位）在 Word2Vec 里体现得并不好，更别说句子级语义了。</p>
+<h3 id="第二代-BERT-的句向量陷阱-为什么-CLS-不能直接用"><a href="#第二代-BERT-的句向量陷阱-为什么-CLS-不能直接用" class="headerlink" title="第二代：BERT 的句向量陷阱——为什么 <code>[CLS]</code> 不能直接用"></a>第二代：BERT 的句向量陷阱——为什么 <code>[CLS]</code> 不能直接用</h3>
+<p>BERT 用 Transformer Encoder，通过 Masked Language Model（MLM）训练，产出上下文相关的词向量。很多人想当然地认为：<strong>把整句话喂给 BERT，取 <code>[CLS]</code> 位置的输出，不就是句向量了吗？</strong></p>
+<p><strong>答案是不能，而且错得离谱。</strong> 这是 RAG 领域最常见的坑之一。</p>
+<p>原因在 BERT 的预训练目标里：<code>[CLS]</code> 向量在 MLM 任务中<strong>只被训练用来做下一句预测（NSP）</strong>，而 NSP 任务本身后来被证明价值有限（RoBERTa 直接把它删了）。所以 <code>[CLS]</code> 向量<strong>没有被明确训练成"语义相似度空间"</strong>。你拿两个 <code>[CLS]</code> 算余弦相似度，结果往往和人类直觉严重不符。</p>
+<p>Sentence-BERT 那篇论文（Reimers & Gurevych, 2019）就专门做了实验：直接用 BERT <code>[CLS]</code> 做 STS（语义相似度）任务，Spearman 相关系数只有 0.2 左右；而用他们提出的<strong>孪生网络 + 池化 + 对比学习</strong>，能拉到 0.7+。差距就是这么夸张。</p>
+<p>这也是为什么：<strong>如果你在 RAG 里用"裸 BERT + CLS 池化"做 Embedding，检索质量差是必然的，不是你的 chunk 策略有问题。</strong></p>
+<h3 id="第三代-对比学习-Sentence-Transformers-的核心魔法"><a href="#第三代-对比学习-Sentence-Transformers-的核心魔法" class="headerlink" title="第三代：对比学习——Sentence-Transformers 的核心魔法"></a>第三代：对比学习——Sentence-Transformers 的核心魔法</h3>
+<p>第三代模型（SBERT、SimCSE、BGE 等）的核心统一在<strong>对比学习（Contrastive Learning）</strong> 上。用餐厅类比：</p>
+<blockquote>
+<p>你招服务员，训练标准不是"背熟菜单"，而是"能区分'这桌要辣'和'那桌不要辣'"。对比学习就是不断给模型出题：<strong>这两句话是一对（正样本），那两句话不是一对（负样本）</strong>，让模型学会把正样本拉近、负样本推远。</p>
+</blockquote>
+<p>#### SBERT 的孪生网络结构</p>
+<div class="mermaid">
+graph TD
+    S1[句子 A] --> E1[BERT Encoder<br/>权重共享]
+    S2[句子 B] --> E2[BERT Encoder<br/>权重共享]
+    E1 --> P1[Mean Pooling]
+    E2 --> P2[Mean Pooling]
+    P1 --> V1[向量 u]
+    P2 --> V2[向量 v]
+    V1 --> L[损失函数<br/>如 CosineSimilarityLoss]
+    V2 --> L
+    
+    style E1 fill:#e6f3ff
+    style E2 fill:#e6f3ff
+</div>
+<p>关键点：<strong>两个 BERT 共享权重</strong>（孪生网络），各自输出后做 <strong>Mean Pooling</strong>（把所有 token 向量平均，比只取 CLS 更稳），再喂给损失函数。</p>
+<p>#### 损失函数源码级拆解</p>
+<p>SBERT 官方库 <code>sentence-transformers</code> 里，最常用的损失函数之一是 <code>CosineSimilarityLoss</code>。它的源码（<code>losses.py</code>）核心长这样：</p>
+<figure class="highlight python"><pre><code class="language-python">class CosineSimilarityLoss(nn.Module):
+    def __init__(self, model: SentenceTransformer, loss_fct=nn.MSELoss(), cos_score_transformation=nn.Identity()):
+        super().__init__()
+        self.model = model
+        self.loss_fct = loss_fct
+        self.cos_score_transformation = cos_score_transformation
+
+    def forward(self, sentence_features, labels):
+        # 1. 分别编码两个句子，得到句向量
+        embeddings = [self.model(sentence_feature)[&#x27;sentence_embedding&#x27;] for sentence_feature in sentence_features]
+        # 2. 计算余弦相似度
+        output = self.cos_score_transformation(torch.cosine_similarity(embeddings[0], embeddings[1]))
+        # 3. 用 MSE 拟合人工标注的相似度分数（回归任务）
+        return self.loss_fct(output, labels.view(-1))</code></pre></figure>
+<p>这段代码把"对比学习"讲得很直白：<strong>把模型输出的余弦相似度，用 MSE 去拟合人类标注的相似度分数（比如 0~5 分）</strong>。这是"有监督对比学习"的一种。</p>
+<p>但更主流、更省标注的是 <strong>In-batch Negatives</strong>（批内负采样），SimCSE 和 BGE 都用它。核心思想：<strong>一个 batch 里，除了配对的 (A_i, B_i) 是正样本，A_i 和所有其他 B_j（j≠i）都是天然负样本</strong>。这样不需要额外标注负例，训练效率极高。</p>
+<p>SimCSE 的损失函数本质是 InfoNCE，源码（<code>modeling.py</code> 简化）如下：</p>
+<figure class="highlight python"><pre><code class="language-python">def simcse_loss(y_pred, temperature=0.05):
+    &quot;&quot;&quot;
+    y_pred: shape [batch_size * 2, dim]，前一半是句子A，后一半是句子B
+    &quot;&quot;&quot;
+    batch_size = y_pred.size(0) // 2
+    # 相似度矩阵：每个句子和所有句子的余弦相似度
+    sim_matrix = torch.matmul(y_pred, y_pred.T) / temperature
+    # 对角线上的配对（i 与 i+batch_size）是正样本
+    # 构造标签：第 i 个句子的正样本索引是 i + batch_size
+    labels = torch.arange(batch_size, device=y_pred.device)
+    labels = torch.cat([labels + batch_size, labels], dim=0)
+    # 交叉熵：把&quot;从 2N 个候选里找出正样本&quot;当作分类任务
+    loss = F.cross_entropy(sim_matrix, labels)
+    return loss</code></pre></figure>
+<p><strong>看那个 <code>F.cross_entropy</code></strong>——这就是 InfoNCE 的本质：对每个句子，在 <code>2N</code> 个候选（batch 内所有句子）里，做一次"找出我真正配对的那一个"的多分类。温度系数 <code>0.05</code> 控制分布的尖锐程度，太小容易训练不稳，太大则区分度不足。</p>
+<p><strong>为什么这个损失函数是第三代模型效果好的根本？</strong> 因为它直接优化了"检索任务本身"——拉近正样本、推远负样本，和 RAG 里"给定 query 找最相似文档"的目标完全一致。而 Word2Vec 优化的是"局部共现"，BERT 优化的是"完形填空"，都不是检索。<strong>目标函数对齐任务，才是效果好的第一性原理。</strong></p>
+<hr>
+<h2 id="实战代码-三个可直接运行的示例"><a href="#实战代码-三个可直接运行的示例" class="headerlink" title="实战代码：三个可直接运行的示例"></a>实战代码：三个可直接运行的示例</h2>
+<p>下面三个例子覆盖"训练 Word2Vec → 微调句子模型 → 用现成模型做 RAG 检索"，每个都能独立跑。</p>
+<h3 id="示例-1-用-gensim-训练-Word2Vec-并观察负采样效果"><a href="#示例-1-用-gensim-训练-Word2Vec-并观察负采样效果" class="headerlink" title="示例 1：用 gensim 训练 Word2Vec，并观察负采样效果"></a>示例 1：用 gensim 训练 Word2Vec，并观察负采样效果</h3>
+<figure class="highlight python"><pre><code class="language-python"># pip install gensim jieba
+import jieba
+from gensim.models import Word2Vec
+
+# 1. 准备语料（中文需先分词）
+corpus_texts = [
+    &quot;员工报销需要提交发票和审批单&quot;,
+    &quot;采购合同审批流程包括法务和财务审核&quot;,
+    &quot;差旅费报销标准按职级划分&quot;,
+    &quot;合同签署前需要法务部门审核&quot;,
+    &quot;报销单填写完成后提交直属领导审批&quot;,
+    &quot;采购流程需要先做供应商评估&quot;,
+]
+# 分词：jieba 对中文分词，英文可直接按空格切
+tokenized = [list(jieba.cut(t)) for t in corpus_texts]
+
+# 2. 训练：注意用 negative 参数启用负采样，sg=1 表示 Skip-gram
+model = Word2Vec(
+    sentences=tokenized,
+    vector_size=100,      # 向量维度
+    window=5,             # 上下文窗口
+    min_count=1,          # 小语料用 1，真实场景用 5~10 过滤低频词
+    sg=1,                 # 1=Skip-gram（对低频词更友好），0=CBOW
+    negative=5,           # 负采样个数，对应前面源码里的 negative 参数
+    epochs=50,
+)
+
+# 3. 观察：语义相近的词在向量空间里应当接近
+for word in [&quot;报销&quot;, &quot;审批&quot;, &quot;合同&quot;]:
+    if word in model.wv:
+        print(f&quot;与「{word}」最相似的词：&quot;, model.wv.most_similar(word, topn=3))
+# 注意：语料太小结果不稳定，这里仅演示 API 用法</code></pre></figure>
+<p><strong>坑点</strong>：<code>min_count=1</code> 只在小语料演示时用。真实语料里若保留所有词，低频词向量会非常不稳定，反而污染检索。一般设为 5~10。</p>
+<h3 id="示例-2-用-Sentence-Transformers-微调一个领域句向量模型"><a href="#示例-2-用-Sentence-Transformers-微调一个领域句向量模型" class="headerlink" title="示例 2：用 Sentence-Transformers 微调一个领域句向量模型"></a>示例 2：用 Sentence-Transformers 微调一个领域句向量模型</h3>
+<p>这是解决引言里"报销 vs 采购"问题的关键——<strong>用业务正负样本对微调，把领域语义刻进向量空间</strong>。</p>
+<figure class="highlight python"><pre><code class="language-python"># pip install sentence-transformers torch
+from sentence_transformers import SentenceTransformer, InputExample, losses
+from torch.utils.data import DataLoader
+
+# 1. 加载基座模型（BGE 系列是当前中文检索的强基线）
+model = SentenceTransformer(&#x27;BAAI/bge-small-zh-v1.5&#x27;)
+
+# 2. 构造训练数据：InputExample(texts=[句子A, 句子B], label=相似度分数)
+#    label 可以是 0~1 的连续值，也可以用三元组方式
+train_examples = [
+    InputExample(texts=[&quot;报销流程怎么走&quot;, &quot;员工费用报销的审批步骤&quot;], label=0.95),  # 正样本对
+    InputExample(texts=[&quot;报销流程怎么走&quot;, &quot;采购合同审批流程&quot;], label=0.10),       # 易混淆负样本
+    InputExample(texts=[&quot;差旅费怎么报&quot;, &quot;出差费用报销标准&quot;], label=0.90),
+    InputExample(texts=[&quot;差旅费怎么报&quot;, &quot;合同签署流程&quot;], label=0.05),
+    InputExample(texts=[&quot;发票丢了怎么办&quot;, &quot;报销发票遗失的处理方式&quot;], label=0.92),
+    InputExample(texts=[&quot;发票丢了怎么办&quot;, &quot;供应商评估标准&quot;], label=0.03),
+]
+train_dataloader = DataLoader(train_examples, shuffle=True, batch_size=4)
+
+# 3. 选择损失函数：CosineSimilarityLoss 适合有相似度分数的标注
+train_loss = losses.CosineSimilarityLoss(model)
+
+# 4. 微调：注意 epochs 别太大，小样本容易过拟合
+model.fit(
+    train_objectives=[(train_dataloader, train_loss)],
+    epochs=4,
+    warmup_steps=10,
+    output_path=&#x27;./bge-finetuned-reimbursement&#x27;,
+)
+
+# 5. 验证：微调后&quot;报销&quot;和&quot;采购&quot;应当被拉开
+from sentence_transformers import util
+q = model.encode(&quot;报销流程怎么走&quot;, convert_to_tensor=True)
+cands = model.encode([&quot;员工费用报销的审批步骤&quot;, &quot;采购合同审批流程&quot;], convert_to_tensor=True)
+print(&quot;与报销流程的相似度：&quot;, util.cos_sim(q, cands))</code></pre></figure>
+<p><strong>关键坑点</strong>：</p>
+<ul>
+<li><strong>易混淆负样本（hard negative）比随机负样本价值大 10 倍</strong>。上面特意把"采购合同审批流程"作为"报销流程"的负样本，就是模拟真实业务里的干扰项。</li>
+</ul>
+<ul>
+<li>小样本微调 <code>epochs</code> 控制在 3~5，学习率默认即可，否则容易灾难性遗忘。</li>
+</ul>
+<ul>
+<li>中文建议用 BGE/E5/GTE 等<strong>中文或中英双语预训练模型</strong>做基座，不要用英文模型硬套。</li>
+</ul>
+<h3 id="示例-3-构建一个带-模型选型对比-的最小-RAG-检索器"><a href="#示例-3-构建一个带-模型选型对比-的最小-RAG-检索器" class="headerlink" title="示例 3：构建一个带"模型选型对比"的最小 RAG 检索器"></a>示例 3：构建一个带"模型选型对比"的最小 RAG 检索器</h3>
+<p>这个例子演示如何在真实检索里，对比"裸 BERT CLS"和"专业句向量模型"的差距，验证前面的理论。</p>
+<figure class="highlight python"><pre><code class="language-python"># pip install sentence-transformers transformers torch numpy
+import numpy as np
+import torch
+from sentence_transformers import SentenceTransformer
+from transformers import AutoTokenizer, AutoModel
+from sklearn.metrics.pairwise import cosine_similarity
+
+# 知识库文档
+docs = [
+    &quot;员工报销需要提交发票和审批单，审批单需直属领导签字&quot;,
+    &quot;采购合同审批流程包括法务审核和财务预算审核&quot;,
+    &quot;差旅费报销标准按职级划分，高管可乘坐商务舱&quot;,
+    &quot;合同签署前必须经过法务部门合规审核&quot;,
+]
+query = &quot;报销流程怎么走&quot;
+
+# ========== 方案 A：裸 BERT + CLS 池化（反面教材）==========
+tokenizer = AutoTokenizer.from_pretrained(&quot;bert-base-chinese&quot;)
+bert = AutoModel.from_pretrained(&quot;bert-base-chinese&quot;)
+bert.eval()
+
+def bert_cls_embed(texts):
+    inputs = tokenizer(texts, padding=True, truncation=True, return_tensors=&quot;pt&quot;, max_length=128)
+    with torch.no_grad():
+        out = bert(**inputs)
+    return out.last_hidden_state[:, 0, :].numpy()  # 取 [CLS] 位置
+
+doc_emb_a = bert_cls_embed(docs)
+q_emb_a = bert_cls_embed([query])
+sim_a = cosine_similarity(q_emb_a, doc_emb_a)[0]
+
+# ========== 方案 B：专业句向量模型 ==========
+st_model = SentenceTransformer(&quot;BAAI/bge-small-zh-v1.5&quot;)
+# 注意：BGE 检索时 query 需要加指令前缀（官方推荐）
+q_emb_b = st_model.encode(&quot;为这个句子生成表示以用于检索相关文章：&quot; + query)
+doc_emb_b = st_model.encode(docs)
+sim_b = cosine_similarity([q_emb_b], doc_emb_b)[0]
+
+# ========== 对比结果 ==========
+print(f&quot;{&#x27;文档&#x27;:&lt;40} {&#x27;裸BERT-CLS&#x27;:&gt;10} {&#x27;BGE句向量&#x27;:&gt;10}&quot;)
+for i, doc in enumerate(docs):
+    print(f&quot;{doc[:20]:&lt;40} {sim_a[i]:&gt;10.4f} {sim_b[i]:&gt;10.4f}&quot;)
+print(f&quot;\n裸BERT 最佳匹配：{docs[int(np.argmax(sim_a))][:20]}&quot;)
+print(f&quot;BGE   最佳匹配：{docs[int(np.argmax(sim_b))][:20]}&quot;)</code></pre></figure>
+<p>跑完你会看到：<strong>裸 BERT 的相似度普遍偏高且区分度差（因为 CLS 向量没被训练成语义空间），而 BGE 能明确把"报销"类文档排到前面</strong>。这就是第三代模型的价值，也是引言那个问题的技术解释。</p>
+<hr>
+<h2 id="方案对比-三代模型-主流句向量模型怎么选"><a href="#方案对比-三代模型-主流句向量模型怎么选" class="headerlink" title="方案对比：三代模型 + 主流句向量模型怎么选"></a>方案对比：三代模型 + 主流句向量模型怎么选</h2>
+<h3 id="三代模型横向对比"><a href="#三代模型横向对比" class="headerlink" title="三代模型横向对比"></a>三代模型横向对比</h3>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Word2Vec/GloVe</th>
+<th>裸 BERT</th>
+<th>SBERT/BGE/E5</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>编码粒度</td>
+<td>词</td>
+<td>词（上下文相关）</td>
+<td>句子/段落</td>
+</tr><tr>
+<td>多义词</td>
+<td>不支持</td>
+<td>支持</td>
+<td>支持</td>
+</tr><tr>
+<td>句向量可用性</td>
+<td>需池化，效果差</td>
+<td><code>[CLS]</code> 不可直接用</td>
+<td><strong>开箱即用</strong></td>
+</tr><tr>
+<td>训练目标</td>
+<td>局部共现</td>
+<td>完形填空</td>
+<td><strong>对比学习（对齐检索）</strong></td>
+</tr><tr>
+<td>检索效果</td>
+<td>差</td>
+<td>差</td>
+<td><strong>好</strong></td>
+</tr><tr>
+<td>推理成本</td>
+<td>极低</td>
+<td>中</td>
+<td>中（与 BERT 同级）</td>
+</tr><tr>
+<td>适用场景</td>
+<td>词级相似、推荐召回</td>
+<td>分类、NER</td>
+<td><strong>RAG、语义检索、去重</strong></td>
+</tr></tbody></table>
+<h3 id="主流句向量模型选型-2026-视角"><a href="#主流句向量模型选型-2026-视角" class="headerlink" title="主流句向量模型选型（2026 视角）"></a>主流句向量模型选型（2026 视角）</h3>
+<ul>
+<li><strong>BGE 系列（智源）</strong>：中文检索强基线，<code>bge-small-zh-v1.5</code>（384 维，快）到 <code>bge-large-zh-v1.5</code>（1024 维，准），中文 RAG 首选。注意 <strong>query 要加指令前缀</strong>（<code>为这个句子生成表示以用于检索相关文章：</code>），文档不加，这个不对称设计能显著提升召回。</li>
+</ul>
+<ul>
+<li><strong>E5 系列（微软）</strong>：多语言强，query 和 passage 都要加前缀（<code>query: </code> / <code>passage: </code>），<strong>漏加前缀会掉点</strong>，很多人部署时栽在这。</li>
+</ul>
+<ul>
+<li><strong>GTE 系列（阿里）</strong>：中英文均衡，长文本能力较好。</li>
+</ul>
+<ul>
+<li><strong>SimCSE</strong>：学术经典，适合作为理解对比学习的样本，工程上被 BGE/E5 超越。</li>
+</ul>
+<ul>
+<li><strong>OpenAI text-embedding-3</strong>：闭源，省心，但存在数据出境和成本问题，且<strong>版本不可控</strong>（官方可能静默升级，导致向量空间漂移）。</li>
+</ul>
+<p><strong>选型建议</strong>：中文场景优先 BGE，多语言优先 E5，成本敏感用 small 版，精度敏感用 large 版。<strong>别迷信"维度越高越好"</strong>——384 维在多数业务上够用，1024 维换来的是边际收益和存储/计算成本翻倍。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p>这一节是血泪经验，按重要性排序。</p>
+<h3 id="1-一定-一定-一定要做领域微调"><a href="#1-一定-一定-一定要做领域微调" class="headerlink" title="1. 一定、一定、一定要做领域微调"></a>1. 一定、一定、一定要做领域微调</h3>
+<p>通用模型在通用语料上表现好，但业务术语（"报销""工单""SLA"）的语义结构它没见过。<strong>用几百到几千条业务正负样本对微调，往往比换更大模型收益更大</strong>。这是引言问题的正解。</p>
+<h3 id="2-query-和-document-的-对称性-陷阱"><a href="#2-query-和-document-的-对称性-陷阱" class="headerlink" title="2. query 和 document 的"对称性"陷阱"></a>2. query 和 document 的"对称性"陷阱</h3>
+<ul>
+<li>有些模型（如 BGE、E5）是<strong>非对称检索训练</strong>的：query 和 doc 的编码方式/前缀不同。<strong>用错前缀，效果掉 5~15 个点</strong>。</li>
+</ul>
+<ul>
+<li>有些模型（如 SBERT 的对称模型）是对称的：query 和 doc 同样处理。<strong>用错模型类型做非对称检索，效果同样打折</strong>。</li>
+</ul>
+<ul>
+<li>判断方法：看模型卡（model card）说明，别靠猜。</li>
+</ul>
+<h3 id="3-向量归一化-余弦相似度"><a href="#3-向量归一化-余弦相似度" class="headerlink" title="3. 向量归一化 + 余弦相似度"></a>3. 向量归一化 + 余弦相似度</h3>
+<p>几乎所有现代句向量模型都建议<strong>先 L2 归一化，再用点积或余弦相似度</strong>。归一化后点积和余弦等价，但很多向量库默认用内积，不归一化会导致长文本向量模长偏大、被错误地"优先召回"。<strong>这是排序错乱的常见隐形原因。</strong></p>
+<h3 id="4-维度与成本权衡"><a href="#4-维度与成本权衡" class="headerlink" title="4. 维度与成本权衡"></a>4. 维度与成本权衡</h3>
+<p>维度从 384 涨到 1024，存储成本涨约 2.7 倍，检索延迟同步上升。<strong>先上 small 版跑通，再用评估集验证 large 版是否真的带来召回提升</strong>，别一开始就上大模型。</p>
+<h3 id="5-评估集先行"><a href="#5-评估集先行" class="headerlink" title="5. 评估集先行"></a>5. 评估集先行</h3>
+<p>没有评估集，一切调优都是玄学。最小可行方案：<strong>构造 100~300 条 (query, 正确文档) 对，用 Recall@K / MRR 评估</strong>。每次换模型、改 chunk、加微调，都用同一套评估集跑分。这个习惯能帮你避开 90% 的"感觉变好了其实变差了"。</p>
+<h3 id="6-别忽略-模型版本漂移"><a href="#6-别忽略-模型版本漂移" class="headerlink" title="6. 别忽略"模型版本漂移""></a>6. 别忽略"模型版本漂移"</h3>
+<p>闭源 API 模型可能静默升级，导致<strong>旧文档向量和新 query 向量不在同一空间</strong>，检索质量断崖下跌。对策：<strong>向量库记录模型版本，升级时全量重建索引</strong>。自托管模型则要锁定版本号。</p>
+<h3 id="7-chunk-策略与-Embedding-模型要匹配"><a href="#7-chunk-策略与-Embedding-模型要匹配" class="headerlink" title="7. chunk 策略与 Embedding 模型要匹配"></a>7. chunk 策略与 Embedding 模型要匹配</h3>
+<p>BGE 等模型有最大输入长度（通常 512 token）。<strong>超长 chunk 会被截断，尾部信息丢失</strong>。要么按模型长度切 chunk，要么用支持长文本的模型（如 GTE 长文本版）。切 chunk 时保留一定 overlap（10%~20%）能缓解边界语义断裂。</p>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头那个问题："报销流程"被检索成"采购合同审批流程"。现在我们可以完整地解释它了：</p>
+<ol>
+<li><strong>根因</strong>：通用 Embedding 模型没被训练区分这两类业务语义，它们在向量空间里太近。</li>
+<li><strong>不是 LLM 的锅</strong>：LLM 只是基于检索结果生成，检索错了，它只能将错就错。</li>
+<li><strong>正解</strong>：用业务正负样本对<strong>微调第三代句向量模型</strong>，把领域语义刻进向量空间；同时用<strong>评估集</strong>验证收益。</li>
+</ol>
+<p>把全文要点浓缩成三句话：</p>
+<ul>
+<li><strong>Embedding 的三代演进，本质是训练目标从"局部共现"到"完形填空"再到"对齐检索"的演进</strong>。目标函数对齐任务，是效果好的第一性原理。</li>
+</ul>
+<ul>
+<li><strong>裸 BERT 的 <code>[CLS]</code> 不能当句向量用</strong>，这是 RAG 领域最大的认知陷阱之一；要用对比学习训练过的专业句向量模型。</li>
+</ul>
+<ul>
+<li><strong>在 RAG 里，Embedding 是地基，LLM 是天花板</strong>。地基不牢，天花板的豪华毫无意义。领域微调 + 评估集，是提升检索质量最确定的两件事。</li>
+</ul>
+<p>延伸思考：Embedding 正在从"文本"走向"多模态"（CLIP 把图文映射到同一空间），也在从"静态"走向"可组合"（Matryoshka Embedding 支持一次编码、多维度截断检索）。但无论怎么演进，<strong>"让相似的东西在空间里靠近"这个核心思想不会变</strong>。理解了这一点，你面对任何新模型，都能快速判断它适不适合你的场景。</p>
+<hr>
+<p>*本文代码均可在 Python 3.10+ 环境直接运行，依赖已在注释中标注。微调示例建议在 GPU 环境执行，CPU 上 small 模型也能跑通。*</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
