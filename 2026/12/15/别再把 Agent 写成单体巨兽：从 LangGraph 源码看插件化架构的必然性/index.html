@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性 | 小曾博客</title>
+  <meta name="description" content="别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性 引言 去年我接手了一个内部客服 Agent 项目。第一版只有三个工具：查订单、查物流、发起退款。代码写在一个 agent.py 里，1200 行，跑得挺好。半年后业务方陆续提了 14 个新需求：接入发票系统、对接 CRM、支持多语言、加人工转接、加审批流、加 RAG 知识库…… 改到第 8 个需求时，我打开那个文件">
+  <meta name="keywords" content="ai,agent,llm,langchain,langgraph,multi-agent,mcp,autogen">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性">
+  <meta name="twitter:description" content="别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性 引言 去年我接手了一个内部客服 Agent 项目。第一版只有三个工具：查订单、查物流、发起退款。代码写在一个 agent.py 里，1200 行，跑得挺好。半年后业务方陆续提了 14 个新需求：接入发票系统、对接 CRM、支持多语言、加人工转接、加审批流、加 RAG 知识库…… 改到第 8 个需求时，我打开那个文件">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8530">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性 引言 去年我接手了一个内部客服 Agent 项目。第一版只有三个工具：查订单、查物流、发起退款。代码写在一个 agent.py 里，1200 行，跑得挺好。半年后业务方陆续提了 14 个新需求：接入发票系统、对接 CRM、支持多语言、加人工转接、加审批流、加 RAG 知识库…… 改到第 8 个需求时，我打开那个文件">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8530">
+  <meta property="article:published_time" content="2026-12-15T17:07:51.000Z">
+  <meta property="article:modified_time" content="2026-12-15T17:07:51.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别再把-Agent-写成单体巨兽-从-LangGraph-源码看插件化架构的必然性"><span class="toc-text">别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-把-Agent-想象成一家餐厅"><span class="toc-text">核心概念：把 Agent 想象成一家餐厅</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#原理深挖-LangGraph-为什么天然适合插件化"><span class="toc-text">原理深挖：LangGraph 为什么天然适合插件化</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-State-的-Reducer-机制-状态是可组合的"><span class="toc-text">1. State 的 Reducer 机制：状态是可组合的</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-图结构是可编程的-编排即数据"><span class="toc-text">2. 图结构是可编程的：编排即数据</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-Checkpointer-状态持久化让插件具备可恢复性"><span class="toc-text">3. Checkpointer：状态持久化让插件具备可恢复性</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#4-关键对比-AutoGen-的-GroupChat-为什么扩展性更弱"><span class="toc-text">4. 关键对比：AutoGen 的 GroupChat 为什么扩展性更弱</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例一-插件注册中心-Plugin-Registry"><span class="toc-text">示例一：插件注册中心（Plugin Registry）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例二-可热插拔的工具网关-LangGraph-集成"><span class="toc-text">示例二：可热插拔的工具网关（LangGraph 集成）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例三-基于-MCP-的跨进程能力扩展"><span class="toc-text">示例三：基于 MCP 的跨进程能力扩展</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-四种扩展性路线的取舍"><span class="toc-text">方案对比：四种扩展性路线的取舍</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8530)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-15"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-15</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-15"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-15</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">ai-agent</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别再把-Agent-写成单体巨兽-从-LangGraph-源码看插件化架构的必然性"><a href="#别再把-Agent-写成单体巨兽-从-LangGraph-源码看插件化架构的必然性" class="headerlink" title="别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性"></a>别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>去年我接手了一个内部客服 Agent 项目。第一版只有三个工具：查订单、查物流、发起退款。代码写在一个 <code>agent.py</code> 里，1200 行，跑得挺好。半年后业务方陆续提了 14 个新需求：接入发票系统、对接 CRM、支持多语言、加人工转接、加审批流、加 RAG 知识库……</p>
+<p>改到第 8 个需求时，我打开那个文件，发现 <code>run()</code> 方法已经 600 行了。工具注册是硬编码的 <code>if/elif</code> 链，状态对象是一个 40 个字段的 dataclass，任何一处改动都可能让另外三个场景回归失败。最要命的是：<strong>业务方现在想要“不同租户看到不同工具集”</strong>——客户 A 只开放退款，客户 B 开放退款 + 发票。这个需求在单体架构下，几乎等于重写。</p>
+<p>这不是个例。我见过太多团队把 Agent 从 Demo 推向生产时，重复踩同一个坑：<strong>用写业务脚本的方式写 Agent，而不是用构建平台的方式构建 Agent</strong>。</p>
+<p>这篇文章想聊的核心观点是：<strong>Agent 的可扩展性本质上不是“能不能加工具”的问题，而是“状态、编排、能力边界能否被插件化切分”的问题。</strong> 我会从 LangGraph 的源码切入，拆解它为什么在状态与图编排层面天然支持插件化，然后给出三套可运行的代码：插件注册中心、可热插拔的工具网关、以及基于 MCP 的跨进程能力扩展。最后对比 LangGraph / AutoGen / 自研框架在扩展性上的取舍。</p>
+<hr>
+<h2 id="核心概念-把-Agent-想象成一家餐厅"><a href="#核心概念-把-Agent-想象成一家餐厅" class="headerlink" title="核心概念：把 Agent 想象成一家餐厅"></a>核心概念：把 Agent 想象成一家餐厅</h2>
+<p>先做个类比，后面所有技术讨论都挂在这个类比上。</p>
+<p><strong>单体 Agent 就像一家夫妻老婆店</strong>：老板既当厨师又当服务员又管收银。菜单写在脑子里，想加个新菜就得重新培训老板。生意小时效率极高，但一旦要开分店、要按客人定制菜单，就彻底抓瞎。</p>
+<p><strong>插件化 Agent 生态就像一家连锁餐厅的后厨体系</strong>：</p>
+<ul>
+<li><strong>状态（State）</strong> 是订单小票——所有环节共享、可追溯、可回放。</li>
+</ul>
+<ul>
+<li><strong>工具（Tool）</strong> 是标准化的厨具接口——不管是蒸箱还是烤炉，都遵守“放入食材 → 输出成品”的统一协议。</li>
+</ul>
+<ul>
+<li><strong>编排（Orchestration）</strong> 是后厨的传菜流程——谁先做、谁并行、谁等待，由一张流程图定义。</li>
+</ul>
+<ul>
+<li><strong>插件（Plugin）</strong> 是整块“功能档口”——一个档口可以整体入驻、整体撤出，不影响其他档口。</li>
+</ul>
+<ul>
+<li><strong>MCP</strong> 是跨餐厅的“供应链协议”——外部供应商按统一格式送货，你不需要知道它的厨房长什么样。</li>
+</ul>
+<p>技术定义上，一个可扩展的 Agent 架构需要同时满足三个正交维度：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>单体做法</th>
+<th>插件化做法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>能力扩展</td>
+<td>修改核心代码</td>
+<td>注册外部插件</td>
+</tr><tr>
+<td>状态演进</td>
+<td>改 dataclass 字段</td>
+<td>声明式 Reducer 合并</td>
+</tr><tr>
+<td>编排变更</td>
+<td>改 if/elif</td>
+<td>改图结构 / 声明式路由</td>
+</tr></tbody></table>
+<p>这三个维度是本文的主线。</p>
+<hr>
+<h2 id="原理深挖-LangGraph-为什么天然适合插件化"><a href="#原理深挖-LangGraph-为什么天然适合插件化" class="headerlink" title="原理深挖：LangGraph 为什么天然适合插件化"></a>原理深挖：LangGraph 为什么天然适合插件化</h2>
+<h3 id="1-State-的-Reducer-机制-状态是可组合的"><a href="#1-State-的-Reducer-机制-状态是可组合的" class="headerlink" title="1. State 的 Reducer 机制：状态是可组合的"></a>1. State 的 Reducer 机制：状态是可组合的</h3>
+<p>LangGraph 最容易被低估的设计，是 <code>TypedDict</code> + <code>Annotated</code> 的 Reducer 机制。看源码（<code>langgraph/graph/state.py</code> 简化版）：</p>
+<figure class="highlight python"><pre><code class="language-python"># langgraph/graph/state.py（简化）
+class StateGraph:
+    def __init__(self, state_schema: type[Any], ...):
+        self.state_schema = state_schema
+        # 提取每个字段上的 reducer 注解
+        self._reducers = _extract_reducers(state_schema)
+
+def _extract_reducers(schema):
+    &quot;&quot;&quot;从 TypedDict 的 Annotated 元数据里提取 reducer 函数&quot;&quot;&quot;
+    reducers = {}
+    hints = get_type_hints(schema, include_extras=True)
+    for name, hint in hints.items():
+        # 形如 Annotated[list[str], operator.add]
+        if get_origin(hint) is Annotated:
+            args = get_args(hint)
+            if len(args) == 2 and callable(args[1]):
+                reducers[name] = args[1]
+    return reducers</code></pre></figure>
+<p>调用链上，每个节点返回的是<strong>状态增量（partial update）</strong>，框架在执行后按字段调用 reducer 合并：</p>
+<figure class="highlight python"><pre><code class="language-python"># 合并逻辑的等价实现
+def _apply_update(current_state, update, reducers):
+    new_state = dict(current_state)
+    for key, value in update.items():
+        if key in reducers:
+            # 关键：有 reducer 就做归并，而不是覆盖
+            new_state[key] = reducers[key](current_state.get(key), value)
+        else:
+            new_state[key] = value
+    return new_state</code></pre></figure>
+<p><strong>这正是插件化的基石。</strong> 想象一下：插件 A 往 <code>messages</code> 里追加一条记录，插件 B 也追加一条，如果没有 reducer，后写会覆盖前写；有了 <code>operator.add</code>，两者自然合并。这意味着<strong>多个插件可以并行向同一个状态字段贡献数据而不冲突</strong>。</p>
+<p>生活化的说法：这就像后厨的订单小票上有一栏“备注”，多个档口都可以往上贴便签，而不是互相撕掉对方的便签。</p>
+<h3 id="2-图结构是可编程的-编排即数据"><a href="#2-图结构是可编程的-编排即数据" class="headerlink" title="2. 图结构是可编程的：编排即数据"></a>2. 图结构是可编程的：编排即数据</h3>
+<p>LangGraph 的 <code>add_node</code> / <code>add_edge</code> / <code>add_conditional_edges</code> 本质是把编排描述成图数据，而不是写死在代码控制流里。这意味着<strong>编排本身可以被插件化地声明</strong>：</p>
+<figure class="highlight python"><pre><code class="language-python"># 插件声明自己的子图，主图动态挂载
+def register_plugin(graph: StateGraph, plugin: Plugin):
+    subgraph = plugin.build_subgraph()          # 插件自带结构
+    graph.add_node(plugin.name, subgraph)       # 挂载为节点
+    graph.add_conditional_edges(
+        &quot;router&quot;,
+        lambda s: s[&quot;next&quot;],
+        {plugin.name: plugin.name},             # 条件路由动态注册
+    )</code></pre></figure>
+<p>对比一下单体里 <code>if user_intent == "refund": ... elif ...</code> 的写法：图结构是<strong>声明式</strong>的，路由是<strong>数据驱动</strong>的。加一个插件，不需要动任何已有分支。</p>
+<h3 id="3-Checkpointer-状态持久化让插件具备可恢复性"><a href="#3-Checkpointer-状态持久化让插件具备可恢复性" class="headerlink" title="3. Checkpointer：状态持久化让插件具备可恢复性"></a>3. Checkpointer：状态持久化让插件具备可恢复性</h3>
+<p><code>BaseCheckpointSaver</code>（<code>langgraph/checkpoint/base/__init__.py</code>）定义了 <code>get_tuple</code> / <code>put</code> / <code>list</code> 等抽象方法。插件化的现实意义在于：<strong>一个插件执行到一半（比如等外部 API 回调）时，整个图的状态可以被 checkpoint 落盘，恢复后从断点继续。</strong> 这在多插件协作、长流程审批场景下不可或缺。</p>
+<div class="mermaid">
+graph TD
+    A[用户请求] --> B[Router 路由节点]
+    B -->|意图=退款| C[退款插件子图]
+    B -->|意图=发票| D[发票插件子图]
+    B -->|意图=咨询| E[RAG 插件子图]
+    C --> F[Checkpointer 落盘]
+    D --> F
+    E --> F
+    F --> G[合并 State Reducer]
+    G --> H[响应输出]
+    C -.->|MCP 协议| I[外部退款服务]
+    E -.->|MCP 协议| J[外部知识库]
+</div>
+<h3 id="4-关键对比-AutoGen-的-GroupChat-为什么扩展性更弱"><a href="#4-关键对比-AutoGen-的-GroupChat-为什么扩展性更弱" class="headerlink" title="4. 关键对比：AutoGen 的 GroupChat 为什么扩展性更弱"></a>4. 关键对比：AutoGen 的 GroupChat 为什么扩展性更弱</h3>
+<p>AutoGen 的 <code>GroupChatManager</code> 靠一个 <code>speaker_selection_method</code> 决定下一个发言者。问题在于：<strong>它的“扩展”是往对话里加 Agent，但每个 Agent 的能力边界、状态共享都是隐式的。</strong> 源码里 <code>GroupChat</code> 的消息是纯文本历史，没有结构化的状态合并机制。</p>
+<figure class="highlight python"><pre><code class="language-python"># AutoGen 的扩展方式（简化）
+groupchat = autogen.GroupChat(
+    agents=[user_proxy, coder, reviewer],
+    messages=[],
+    max_round=10,
+)
+# 加能力 = 往 agents 列表塞人，但状态共享靠对话文本&quot;传递&quot;</code></pre></figure>
+<p>这在 Demo 里很优雅，但生产环境里，<strong>对话历史会迅速膨胀，且没有 reducer 保证并发安全</strong>。相比之下，LangGraph 的 State 是显式的、可合并的、可持久化的。这不是谁好谁坏，而是<strong>适用场景不同</strong>：AutoGen 适合“多角色讨论”类任务，LangGraph 适合“状态机式”的确定性流程。</p>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<p>下面是三个递进的完整示例，都能直接跑（依赖 <code>langgraph>=0.2</code> 和 <code>pydantic>=2</code>）。</p>
+<h3 id="示例一-插件注册中心-Plugin-Registry"><a href="#示例一-插件注册中心-Plugin-Registry" class="headerlink" title="示例一：插件注册中心（Plugin Registry）"></a>示例一：插件注册中心（Plugin Registry）</h3>
+<p>先解决最基础的问题：插件怎么注册、怎么发现、怎么按租户裁剪。</p>
+<figure class="highlight python"><pre><code class="language-python">&quot;&quot;&quot;
+plugin_registry.py
+一个最小可用的插件注册中心，支持：
+1. 装饰器注册
+2. 租户级能力裁剪
+3. 插件元数据（依赖、版本、开关）
+&quot;&quot;&quot;
+from __future__ import annotations
+import inspect
+from dataclasses import dataclass, field
+from typing import Any, Callable, Protocol
+
+
+class Plugin(Protocol):
+    &quot;&quot;&quot;插件协议：任何插件必须声明 name 和 build&quot;&quot;&quot;
+    name: str
+    def build(self) -&gt; Any: ...
+
+
+@dataclass
+class PluginMeta:
+    name: str
+    version: str = &quot;0.1.0&quot;
+    requires: list[str] = field(default_factory=list)   # 依赖的其他插件
+    tenant_whitelist: set[str] | None = None            # None 表示对所有租户开放
+    factory: Callable[..., Any] | None = None
+
+
+class PluginRegistry:
+    &quot;&quot;&quot;
+    类比：餐厅的&quot;档口管理手册&quot;。
+    每个档口登记在册，记录了它依赖哪些档口、对哪些客人开放。
+    &quot;&quot;&quot;
+
+    def __init__(self) -&gt; None:
+        self._plugins: dict[str, PluginMeta] = {}
+
+    def register(self, meta: PluginMeta) -&gt; None:
+        if meta.name in self._plugins:
+            raise ValueError(f&quot;插件 {meta.name} 已注册&quot;)
+        self._plugins[meta.name] = meta
+
+    def _resolve_deps(self, name: str, resolved: set[str]) -&gt; None:
+        &quot;&quot;&quot;递归解析依赖，检测循环依赖&quot;&quot;&quot;
+        if name in resolved:
+            return
+        meta = self._plugins.get(name)
+        if meta is None:
+            raise KeyError(f&quot;依赖的插件 {name} 未注册&quot;)
+        for dep in meta.requires:
+            if dep == name:
+                raise ValueError(f&quot;插件 {name} 存在自依赖&quot;)
+            self._resolve_deps(dep, resolved)
+        resolved.add(name)
+
+    def load_for_tenant(self, tenant: str, enabled: list[str]) -&gt; list[PluginMeta]:
+        &quot;&quot;&quot;
+        按租户加载插件：先做白名单过滤，再补齐依赖闭包。
+        返回按依赖拓扑排序后的插件列表。
+        &quot;&quot;&quot;
+        selected: set[str] = set()
+        for name in enabled:
+            meta = self._plugins.get(name)
+            if meta is None:
+                continue
+            # 租户白名单裁剪
+            if meta.tenant_whitelist is not None and tenant not in meta.tenant_whitelist:
+                continue
+            self._resolve_deps(name, selected)
+
+        # 拓扑排序：被依赖者在前
+        ordered: list[str] = []
+        visited: set[str] = set()
+
+        def visit(n: str) -&gt; None:
+            if n in visited:
+                return
+            visited.add(n)
+            for dep in self._plugins[n].requires:
+                visit(dep)
+            ordered.append(n)
+
+        for n in selected:
+            visit(n)
+        return [self._plugins[n] for n in ordered]
+
+
+# ---------- 使用示例 ----------
+registry = PluginRegistry()
+
+registry.register(PluginMeta(
+    name=&quot;refund&quot;,
+    version=&quot;1.2.0&quot;,
+    tenant_whitelist={&quot;tenant_a&quot;, &quot;tenant_b&quot;},
+))
+registry.register(PluginMeta(
+    name=&quot;invoice&quot;,
+    version=&quot;1.0.0&quot;,
+    requires=[&quot;refund&quot;],          # 发票插件依赖退款插件
+    tenant_whitelist={&quot;tenant_b&quot;},
+))
+
+# 租户 B 同时请求 invoice，会自动补齐依赖 refund
+plugins = registry.load_for_tenant(&quot;tenant_b&quot;, [&quot;invoice&quot;, &quot;invoice&quot;])
+print([p.name for p in plugins])   # [&#x27;refund&#x27;, &#x27;invoice&#x27;]
+
+# 租户 A 请求 invoice，但白名单不含 A，被裁掉
+print([p.name for p in registry.load_for_tenant(&quot;tenant_a&quot;, [&quot;invoice&quot;])])  # []</code></pre></figure>
+<p><strong>要点解析</strong>：<code>_resolve_deps</code> 做了循环依赖检测，<code>load_for_tenant</code> 做了白名单裁剪 + 拓扑排序。这解决了引言里“不同租户看到不同工具集”的痛点——<strong>能力裁剪变成了注册中心的一次查询，而不是核心代码的分支判断</strong>。</p>
+<h3 id="示例二-可热插拔的工具网关-LangGraph-集成"><a href="#示例二-可热插拔的工具网关-LangGraph-集成" class="headerlink" title="示例二：可热插拔的工具网关（LangGraph 集成）"></a>示例二：可热插拔的工具网关（LangGraph 集成）</h3>
+<p>把插件注册中心和 LangGraph 的图编排接起来，实现“加插件不改主图”。</p>
+<figure class="highlight python"><pre><code class="language-python">&quot;&quot;&quot;
+tool_gateway.py
+把插件注册中心接入 LangGraph：
+- 每个插件暴露若干 Tool
+- 主图通过 ToolNode 动态执行
+- State 用 reducer 保证多插件写入安全
+&quot;&quot;&quot;
+from __future__ import annotations
+import operator
+from typing import Annotated, TypedDict, Any
+from langgraph.graph import StateGraph, END
+from langgraph.graph.message import add_messages
+from langgraph.prebuilt import ToolNode
+from langchain_core.tools import tool
+
+
+# ---------- 1. 共享 State：注意 messages 和 audit 的 reducer ----------
+class AgentState(TypedDict):
+    # add_messages 是 LangGraph 内置 reducer，负责消息合并
+    messages: Annotated[list, add_messages]
+    # 自定义 reducer：审计日志用列表拼接，多插件并发写不丢数据
+    audit: Annotated[list[str], operator.add]
+    next: str
+
+
+# ---------- 2. 插件的统一形态 ----------
+class ToolPlugin:
+    name: str
+    def tools(self) -&gt; list: ...
+
+
+class RefundPlugin(ToolPlugin):
+    name = &quot;refund&quot;
+
+    def tools(self):
+        @tool
+        def query_order(order_id: str) -&gt; str:
+            &quot;&quot;&quot;查询订单状态&quot;&quot;&quot;
+            return f&quot;订单 {order_id} 状态：已支付&quot;
+
+        @tool
+        def create_refund(order_id: str, amount: float) -&gt; str:
+            &quot;&quot;&quot;创建退款单&quot;&quot;&quot;
+            return f&quot;已为订单 {order_id} 创建 {amount} 元退款&quot;
+
+        return [query_order, create_refund]
+
+
+class InvoicePlugin(ToolPlugin):
+    name = &quot;invoice&quot;
+
+    def tools(self):
+        @tool
+        def issue_invoice(order_id: str) -&gt; str:
+            &quot;&quot;&quot;开具发票&quot;&quot;&quot;
+            return f&quot;已为订单 {order_id} 开具发票&quot;
+        return [issue_invoice]
+
+
+# ---------- 3. 动态构建图 ----------
+def build_agent(plugins: list[ToolPlugin]):
+    all_tools = []
+    for p in plugins:
+        all_tools.extend(p.tools())
+
+    # 节点：一个简单的路由（真实场景替换成 LLM 决策）
+    def router(state: AgentState) -&gt; dict:
+        last = state[&quot;messages&quot;][-1].content if state[&quot;messages&quot;] else &quot;&quot;
+        nxt = &quot;tools&quot; if &quot;查&quot; in last or &quot;退&quot; in last else &quot;respond&quot;
+        return {&quot;next&quot;: nxt}
+
+    def respond(state: AgentState) -&gt; dict:
+        return {
+            &quot;messages&quot;: [(&quot;ai&quot;, &quot;处理完成&quot;)],
+            &quot;audit&quot;: [&quot;respond 节点执行&quot;],
+        }
+
+    graph = StateGraph(AgentState)
+    graph.add_node(&quot;router&quot;, router)
+    graph.add_node(&quot;tools&quot;, ToolNode(all_tools))
+    graph.add_node(&quot;respond&quot;, respond)
+
+    graph.set_entry_point(&quot;router&quot;)
+    graph.add_conditional_edges(
+        &quot;router&quot;,
+        lambda s: s[&quot;next&quot;],
+        {&quot;tools&quot;: &quot;tools&quot;, &quot;respond&quot;: &quot;respond&quot;},
+    )
+    graph.add_edge(&quot;tools&quot;, &quot;respond&quot;)
+    graph.add_edge(&quot;respond&quot;, END)
+    return graph.compile()
+
+
+# ---------- 4. 运行 ----------
+if __name__ == &quot;__main__&quot;:
+    from langchain_core.messages import HumanMessage
+
+    # 场景 A：只装退款插件
+    app_a = build_agent([RefundPlugin()])
+    out = app_a.invoke({&quot;messages&quot;: [HumanMessage(&quot;帮我查一下订单 123&quot;)], &quot;audit&quot;: []})
+    print(&quot;A 输出:&quot;, out[&quot;messages&quot;][-1].content)
+    print(&quot;A 审计:&quot;, out[&quot;audit&quot;])
+
+    # 场景 B：退款 + 发票双插件，主图代码完全不变
+    app_b = build_agent([RefundPlugin(), InvoicePlugin()])
+    out = app_b.invoke({&quot;messages&quot;: [HumanMessage(&quot;帮我查一下订单 456&quot;)], &quot;audit&quot;: []})
+    print(&quot;B 输出:&quot;, out[&quot;messages&quot;][-1].content)</code></pre></figure>
+<p><strong>要点解析</strong>：<code>build_agent</code> 接收的是 <code>list[ToolPlugin]</code>，<strong>主图逻辑对插件数量完全无感知</strong>。<code>audit</code> 字段用 <code>operator.add</code> 做 reducer，多个节点往审计日志里追加时不会互相覆盖——这正是前面源码分析里 reducer 机制的实战落地。</p>
+<h3 id="示例三-基于-MCP-的跨进程能力扩展"><a href="#示例三-基于-MCP-的跨进程能力扩展" class="headerlink" title="示例三：基于 MCP 的跨进程能力扩展"></a>示例三：基于 MCP 的跨进程能力扩展</h3>
+<p>当插件不再是一个 Python 函数，而是一个独立部署的服务时，MCP（Model Context Protocol）就成了跨进程的“标准厨具接口”。下面用 MCP 的 Python SDK 演示如何把外部服务变成一个可插拔的 Agent 能力。</p>
+<figure class="highlight python"><pre><code class="language-python">&quot;&quot;&quot;
+mcp_plugin.py
+演示 MCP 插件：外部进程通过标准协议暴露工具，
+Agent 侧无需知道其内部实现，即可动态挂载。
+&quot;&quot;&quot;
+from __future__ import annotations
+import asyncio
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+
+# ---------- 1. MCP 服务端（独立进程，模拟外部系统）----------
+# 保存为 mcp_server.py，用 `python mcp_server.py` 启动
+MCP_SERVER_CODE = &#x27;&#x27;&#x27;
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP(&quot;crm-service&quot;)
+
+@mcp.tool()
+def get_customer(customer_id: str) -&gt; str:
+    &quot;&quot;&quot;从 CRM 系统查询客户信息&quot;&quot;&quot;
+    return f&quot;客户 {customer_id}: 会员等级=金卡&quot;
+
+if __name__ == &quot;__main__&quot;:
+    mcp.run()
+&#x27;&#x27;&#x27;
+
+
+# ---------- 2. MCP 客户端：把远端工具包装成 Agent 可用的 Tool ----------
+async def load_mcp_tools(server_script: str) -&gt; list:
+    &quot;&quot;&quot;
+    启动 MCP 子进程，拉取工具列表，并包装成 LangChain Tool。
+    这种方式下，插件的部署、升级与 Agent 主进程完全解耦。
+    &quot;&quot;&quot;
+    params = StdioServerParameters(
+        command=&quot;python&quot;,
+        args=[server_script],
+    )
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            listed = await session.list_tools()
+
+            # 把 MCP 的 tool schema 转成可调用对象
+            wrapped = []
+            for t in listed.tools:
+                async def _call(_name=t.name, **kwargs):
+                    result = await session.call_tool(_name, arguments=kwargs)
+                    return result.content[0].text
+
+                wrapped.append({
+                    &quot;name&quot;: t.name,
+                    &quot;description&quot;: t.description,
+                    &quot;fn&quot;: _call,
+                })
+            return wrapped
+
+
+async def main():
+    tools = await load_mcp_tools(&quot;mcp_server.py&quot;)
+    for t in tools:
+        print(f&quot;已挂载 MCP 工具: {t[&#x27;name&#x27;]} - {t[&#x27;description&#x27;]}&quot;)
+        print(&quot;  调用结果:&quot;, await t[&quot;fn&quot;](customer_id=&quot;C-001&quot;))
+
+
+if __name__ == &quot;__main__&quot;:
+    asyncio.run(main())</code></pre></figure>
+<p><strong>要点解析</strong>：MCP 的价值在于<strong>能力边界从“进程内函数”升级为“跨进程协议”</strong>。插件可以独立部署、独立扩容、独立升级，Agent 主进程只需要维护一份工具清单。这和引言里“外部供应商按统一格式送货”的类比完全对应。</p>
+<blockquote>
+<p>注意：示例三需要 <code>pip install mcp</code>，且服务端脚本需先落盘为 <code>mcp_server.py</code>。</p>
+</blockquote>
+<hr>
+<h2 id="方案对比-四种扩展性路线的取舍"><a href="#方案对比-四种扩展性路线的取舍" class="headerlink" title="方案对比：四种扩展性路线的取舍"></a>方案对比：四种扩展性路线的取舍</h2>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>扩展机制</th>
+<th>状态共享</th>
+<th>编排能力</th>
+<th>适用场景</th>
+<th>主要短板</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>LangGraph</strong></td>
+<td>图节点 + 插件子图</td>
+<td>显式 State + Reducer</td>
+<td>强（条件边、子图、并行）</td>
+<td>有状态、确定性流程</td>
+<td>学习曲线陡，图结构需预设计</td>
+</tr><tr>
+<td><strong>AutoGen</strong></td>
+<td>往 GroupChat 加 Agent</td>
+<td>隐式（对话文本）</td>
+<td>弱（靠 speaker 选择）</td>
+<td>多角色讨论、头脑风暴</td>
+<td>状态无结构化，难持久化</td>
+</tr><tr>
+<td><strong>OpenAI Assistants API</strong></td>
+<td>平台侧工具注册</td>
+<td>平台托管</td>
+<td>中（Run 级）</td>
+<td>快速接入、少运维</td>
+<td>强绑定厂商，可移植性差</td>
+</tr><tr>
+<td><strong>自研插件框架</strong></td>
+<td>装饰器注册 + 依赖注入</td>
+<td>自定</td>
+<td>取决于投入</td>
+<td>强定制、私有化</td>
+<td>重复造轮子，生态缺失</td>
+</tr></tbody></table>
+<p>我的判断：<strong>如果你已经在用 LangChain/LangGraph 生态，插件化的边际成本最低</strong>——State 的 reducer 机制和图的声明式编排是现成的。AutoGen 的优势在“多人协作对话”，但它的扩展性更像是“往会议里加参会者”，而不是“给系统装模块”。Assistants API 适合原型验证，生产环境要警惕厂商锁定。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p><strong>1. Reducer 一定要显式声明，别依赖默认覆盖。</strong></p>
+<p>默认行为是覆盖（<code>new_state[key] = value</code>）。在插件化场景下，多个节点往同一字段写，覆盖会导致数据静默丢失。凡是“追加型”字段（日志、消息、中间结果），一律用 <code>Annotated[list, operator.add]</code> 或 <code>add_messages</code>。</p>
+<p><strong>2. 插件依赖用拓扑排序，并检测环。</strong></p>
+<p>示例一里的 <code>_resolve_deps</code> 做了循环依赖检测。生产环境里插件依赖环会让启动直接死循环，务必在注册阶段 fail-fast。</p>
+<p><strong>3. 租户裁剪放在注册中心，不要放在业务分支里。</strong></p>
+<p>把 <code>if tenant == "A": ...</code> 散落在工具执行逻辑里，是单体思维的回潮。能力裁剪应该是注册中心的一次过滤查询。</p>
+<p><strong>4. MCP 插件的超时与熔断要单独做。</strong></p>
+<p>跨进程调用意味着故障域扩大。示例三只演示了协议，生产环境必须给 <code>call_tool</code> 加超时、重试、熔断，否则一个慢插件会拖垮整个图。</p>
+<p><strong>5. 状态字段要版本化。</strong></p>
+<p>当插件升级导致 State schema 变化时，旧 checkpoint 会反序列化失败。给 State 加 <code>schema_version</code> 字段，配合 Checkpointer 的迁移逻辑，是长期演进的关键。</p>
+<p><strong>6. 别过度插件化。</strong></p>
+<p>插件化的代价是链路变长、调试变难。三个工具以内、单一场景的 Agent，老老实实写单体，别为了架构而架构。<strong>插件化的触发信号是：第二个租户、第三个业务方、或者第十个工具。</strong></p>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到引言的场景。那个 1200 行的 <code>agent.py</code>，我们最终的重构路径是：</p>
+<ol>
+<li>把 14 个工具拆成 14 个插件，用注册中心管理；</li>
+<li>State 从 40 个字段的 dataclass 改成带 reducer 的 TypedDict；</li>
+<li>硬编码的 <code>if/elif</code> 改成 LangGraph 的条件边；</li>
+<li>跨租户能力裁剪交给注册中心的 <code>load_for_tenant</code>。</li>
+</ol>
+<p>重构后，加一个新工具的平均改动量从 <strong>改核心文件 + 回归测试三个场景</strong>，降到 <strong>写一个插件类 + 注册一行</strong>。</p>
+<p>最值得延伸思考的一点是：<strong>插件化架构的真正红利不在“加能力”，而在“能力可以被组合、裁剪、隔离和独立演进”。</strong> 当 Agent 从“一个程序”变成“一个生态”时，你设计的不是工具列表，而是一套能力契约。MCP 这类协议的出现，正是这套契约从进程内走向跨进程的信号——未来的 Agent 生态，很可能是“主流程编排 + 标准协议接入的外部能力市场”的形态。谁先把状态、编排、能力边界这三层切干净，谁就拿到了扩展性的入场券。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>

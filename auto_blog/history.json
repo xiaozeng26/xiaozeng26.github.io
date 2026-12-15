@@ -825,6 +825,13 @@
       "subtopic": "Embedding 技术：从 Word2Vec 到 Sentence-Transformers",
       "date": "2026-12-14",
       "url": "/2026/12/14/从-词向量是个黑盒-说起：拆开 Embedding 的三代引擎，看清 RAG 检索质量的真正命门/"
+    },
+    {
+      "title": "别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性",
+      "category": "ai-agent",
+      "subtopic": "从单体 Agent 到 Agent 生态：插件化与可扩展架构",
+      "date": "2026-12-15",
+      "url": "/2026/12/15/别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性/"
     }
   ],
   "used_subtopics": {
@@ -1005,6 +1012,7 @@
     "多模态 Agent：让 Agent 看懂图、听懂话、会操作": "16bb6bb6ef303374edb6d1a2d67f8d00d3bd724aac0839ce8cac61643ff50922",
     "云原生架构：从单体到微服务再到 Serverless": "3bf63406f21e9d48a187a250c537e67b289dc5a9c8dedcdcba69fcecb420f449",
     "ThreadPoolExecutor源码拆解与最佳实践": "c678e165158046a6d4f0793ef7f0418119ce2123800f33fca44547d7da968a6f",
-    "Embedding 技术：从 Word2Vec 到 Sentence-Transformers": "5a40b4acdc7d635764458b4210ea67689e7d5f25d774ee2a4f69732cde6585d4"
+    "Embedding 技术：从 Word2Vec 到 Sentence-Transformers": "5a40b4acdc7d635764458b4210ea67689e7d5f25d774ee2a4f69732cde6585d4",
+    "从单体 Agent 到 Agent 生态：插件化与可扩展架构": "885d18eca6085ef6eeaa7e410f889c3a016e6c2817e0ba826fcbec8a16c68f9f"
   }
 }
