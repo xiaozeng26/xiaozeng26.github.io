@@ -839,6 +839,13 @@
       "subtopic": "NumPy 广播机制与 ndarray 底层存储",
       "date": "2026-12-16",
       "url": "/2026/12/16/零拷贝的幻觉：拆解 NumPy 广播机制与 ndarray 内存布局的真实代价/"
+    },
+    {
+      "title": "当 `df` 说磁盘还有 50G，为什么你的服务却写不进去了？——从 inode、软硬链接到日志文件系统的全链路拆解",
+      "category": "linux",
+      "subtopic": "Linux 文件系统：inode、软硬链接与日志文件系统",
+      "date": "2026-12-16",
+      "url": "/2026/12/17/当 `df` 说磁盘还有 50G，为什么你的服务却写不进去了？——从 inode、软硬链接到日志文件系统的全链路拆解/"
     }
   ],
   "used_subtopics": {
@@ -1021,6 +1028,7 @@
     "ThreadPoolExecutor源码拆解与最佳实践": "c678e165158046a6d4f0793ef7f0418119ce2123800f33fca44547d7da968a6f",
     "Embedding 技术：从 Word2Vec 到 Sentence-Transformers": "5a40b4acdc7d635764458b4210ea67689e7d5f25d774ee2a4f69732cde6585d4",
     "从单体 Agent 到 Agent 生态：插件化与可扩展架构": "885d18eca6085ef6eeaa7e410f889c3a016e6c2817e0ba826fcbec8a16c68f9f",
-    "NumPy 广播机制与 ndarray 底层存储": "4f7b42419f5e955ea540862baece2b04a9a623cf94dc961eb034b599671f2581"
+    "NumPy 广播机制与 ndarray 底层存储": "4f7b42419f5e955ea540862baece2b04a9a623cf94dc961eb034b599671f2581",
+    "Linux 文件系统：inode、软硬链接与日志文件系统": "ba95305884d23d02f7278eb930de388e34927db2720813809ade9e6a65248fd6"
   }
 }
