@@ -832,6 +832,13 @@
       "subtopic": "从单体 Agent 到 Agent 生态：插件化与可扩展架构",
       "date": "2026-12-15",
       "url": "/2026/12/15/别再把 Agent 写成单体巨兽：从 LangGraph 源码看插件化架构的必然性/"
+    },
+    {
+      "title": "零拷贝的幻觉：拆解 NumPy 广播机制与 ndarray 内存布局的真实代价",
+      "category": "python",
+      "subtopic": "NumPy 广播机制与 ndarray 底层存储",
+      "date": "2026-12-16",
+      "url": "/2026/12/16/零拷贝的幻觉：拆解 NumPy 广播机制与 ndarray 内存布局的真实代价/"
     }
   ],
   "used_subtopics": {
@@ -1013,6 +1020,7 @@
     "云原生架构：从单体到微服务再到 Serverless": "3bf63406f21e9d48a187a250c537e67b289dc5a9c8dedcdcba69fcecb420f449",
     "ThreadPoolExecutor源码拆解与最佳实践": "c678e165158046a6d4f0793ef7f0418119ce2123800f33fca44547d7da968a6f",
     "Embedding 技术：从 Word2Vec 到 Sentence-Transformers": "5a40b4acdc7d635764458b4210ea67689e7d5f25d774ee2a4f69732cde6585d4",
-    "从单体 Agent 到 Agent 生态：插件化与可扩展架构": "885d18eca6085ef6eeaa7e410f889c3a016e6c2817e0ba826fcbec8a16c68f9f"
+    "从单体 Agent 到 Agent 生态：插件化与可扩展架构": "885d18eca6085ef6eeaa7e410f889c3a016e6c2817e0ba826fcbec8a16c68f9f",
+    "NumPy 广播机制与 ndarray 底层存储": "4f7b42419f5e955ea540862baece2b04a9a623cf94dc961eb034b599671f2581"
   }
 }
