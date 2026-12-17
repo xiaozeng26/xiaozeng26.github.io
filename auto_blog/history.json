@@ -846,6 +846,13 @@
       "subtopic": "Linux 文件系统：inode、软硬链接与日志文件系统",
       "date": "2026-12-16",
       "url": "/2026/12/17/当 `df` 说磁盘还有 50G，为什么你的服务却写不进去了？——从 inode、软硬链接到日志文件系统的全链路拆解/"
+    },
+    {
+      "title": "从\"挂载失败\"到 CSI：拆解 K8s 存储三层抽象的真实边界",
+      "category": "cloud-native",
+      "subtopic": "K8s 存储体系：PV/PVC、StorageClass 与 CSI 驱动",
+      "date": "2026-12-17",
+      "url": "/2026/12/18/从-挂载失败-到 CSI：拆解 K8s 存储三层抽象的真实边界/"
     }
   ],
   "used_subtopics": {
@@ -1029,6 +1036,7 @@
     "Embedding 技术：从 Word2Vec 到 Sentence-Transformers": "5a40b4acdc7d635764458b4210ea67689e7d5f25d774ee2a4f69732cde6585d4",
     "从单体 Agent 到 Agent 生态：插件化与可扩展架构": "885d18eca6085ef6eeaa7e410f889c3a016e6c2817e0ba826fcbec8a16c68f9f",
     "NumPy 广播机制与 ndarray 底层存储": "4f7b42419f5e955ea540862baece2b04a9a623cf94dc961eb034b599671f2581",
-    "Linux 文件系统：inode、软硬链接与日志文件系统": "ba95305884d23d02f7278eb930de388e34927db2720813809ade9e6a65248fd6"
+    "Linux 文件系统：inode、软硬链接与日志文件系统": "ba95305884d23d02f7278eb930de388e34927db2720813809ade9e6a65248fd6",
+    "K8s 存储体系：PV/PVC、StorageClass 与 CSI 驱动": "901d2e7c9755792724b88014a0f5d4fce4b2cf5a0cefd0bf751b3e408764a66b"
   }
 }

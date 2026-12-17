@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>从"挂载失败"到 CSI：拆解 K8s 存储三层抽象的真实边界 | 小曾博客</title>
+  <meta name="description" content="从\"挂载失败\"到 CSI：拆解 K8s 存储三层抽象的真实边界 引言 凌晨两点，告警群炸了。 一个运行了三个月的 StatefulSet 在滚动更新时卡在 ContainerCreating，事件里反复刷着同一句话： MountVolume.SetUp failed for volume &quot;data-mysql-0&quot; : rpc error: code = DeadlineEx">
+  <meta name="keywords" content="Docker,kubernetes,cloud-native,devops,container">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="从"挂载失败"到 CSI：拆解 K8s 存储三层抽象的真实边界">
+  <meta name="twitter:description" content="从\"挂载失败\"到 CSI：拆解 K8s 存储三层抽象的真实边界 引言 凌晨两点，告警群炸了。 一个运行了三个月的 StatefulSet 在滚动更新时卡在 ContainerCreating，事件里反复刷着同一句话： MountVolume.SetUp failed for volume &quot;data-mysql-0&quot; : rpc error: code = DeadlineEx">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=471">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="从"挂载失败"到 CSI：拆解 K8s 存储三层抽象的真实边界">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="从\"挂载失败\"到 CSI：拆解 K8s 存储三层抽象的真实边界 引言 凌晨两点，告警群炸了。 一个运行了三个月的 StatefulSet 在滚动更新时卡在 ContainerCreating，事件里反复刷着同一句话： MountVolume.SetUp failed for volume &quot;data-mysql-0&quot; : rpc error: code = DeadlineEx">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=471">
+  <meta property="article:published_time" content="2026-12-18T01:26:39.000Z">
+  <meta property="article:modified_time" content="2026-12-18T01:26:39.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#从-挂载失败-到-CSI-拆解-K8s-存储三层抽象的真实边界"><span class="toc-text">从"挂载失败"到 CSI：拆解 K8s 存储三层抽象的真实边界</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-餐厅后厨的类比"><span class="toc-text">核心概念：餐厅后厨的类比</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#原理深度分析"><span class="toc-text">原理深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#一-PV-PVC-绑定-一场带乐观锁的-双向奔赴"><span class="toc-text">一、PV/PVC 绑定：一场带乐观锁的"双向奔赴"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#二-StorageClass-动态供给-sidecar-模式如何工作"><span class="toc-text">二、StorageClass 动态供给：sidecar 模式如何工作</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#三-CSI-契约-三个-Service-的职责切分"><span class="toc-text">三、CSI 契约：三个 Service 的职责切分</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-一个最小可运行的-CSI-Node-Service-Go"><span class="toc-text">示例 1：一个最小可运行的 CSI Node Service（Go）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-StorageClass-PVC-StatefulSet-完整部署清单"><span class="toc-text">示例 2：StorageClass + PVC + StatefulSet 完整部署清单</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-用-Python-调-CSI-socket-做健康检查-排障脚本"><span class="toc-text">示例 3：用 Python 调 CSI socket 做健康检查（排障脚本）</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-静态供给-vs-动态供给-vs-手动-hostPath"><span class="toc-text">方案对比：静态供给 vs 动态供给 vs 手动 hostPath</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-1-WaitForFirstConsumer-与-nodeAffinity-冲突"><span class="toc-text">WaitForFirstConsumer 与 nodeAffinity 冲突">坑 1：WaitForFirstConsumer 与 nodeAffinity 冲突</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-2-PVC-卡在-Pending-事件里什么都没写"><span class="toc-text">Pending，事件里什么都没写">坑 2：PVC 卡在 Pending，事件里什么都没写</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-3-删除-PVC-后-PV-还在-数据-删不掉"><span class="toc-text">坑 3：删除 PVC 后 PV 还在，数据"删不掉"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-4-扩容后-Pod-里看到的还是旧容量"><span class="toc-text">坑 4：扩容后 Pod 里看到的还是旧容量</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-5-节点重启后的-死-socket"><span class="toc-text">坑 5：节点重启后的"死 socket"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#最佳实践清单"><span class="toc-text">最佳实践清单</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=471)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">从"挂载失败"到 CSI：拆解 K8s 存储三层抽象的真实边界</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-18"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-18</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-18"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-18</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">cloud-native</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="从-挂载失败-到-CSI-拆解-K8s-存储三层抽象的真实边界"><a href="#从-挂载失败-到-CSI-拆解-K8s-存储三层抽象的真实边界" class="headerlink" title="从"挂载失败"到 CSI：拆解 K8s 存储三层抽象的真实边界"></a>从"挂载失败"到 CSI：拆解 K8s 存储三层抽象的真实边界</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>凌晨两点，告警群炸了。</p>
+<p>一个运行了三个月的 StatefulSet 在滚动更新时卡在 <code>ContainerCreating</code>，事件里反复刷着同一句话：</p>
+<figure class="highlight "><pre><code>MountVolume.SetUp failed for volume &quot;data-mysql-0&quot; : rpc error: code = DeadlineExceeded desc = context deadline exceeded</code></pre></figure>
+<p>运维第一反应是"存储挂了"，存储团队查了半天说后端集群好好的。最后定位到：节点上的 CSI Node 插件 Pod 因为前一次节点重启后没有正确重建，<code>/var/lib/kubelet/plugins/xxx/csi.sock</code> 这个 Unix Socket 文件还在，但没有任何进程在监听它。kubelet 拿着这个"死掉的电话线"反复拨号，一直拨到超时。</p>
+<p>这个故障非常典型，它暴露了一个绝大多数人对 K8s 存储的误解：<strong>大家以为 PV/PVC 是存储本身，其实它们只是"存储的申请表和合同"</strong>。真正把字节写进磁盘的，是 CSI 驱动；而 PV/PVC 这套 API 对象，只是让 kubelet 知道"该去找谁、用什么参数、挂到哪个目录"。</p>
+<p>这篇文章我们不写入门教程。我们直接拆三层抽象——<strong>PV/PVC 的绑定机制、StorageClass 的动态供给、CSI 的 RPC 契约</strong>——从 API Server 的准入逻辑一路看到 kubelet 的 <code>MountVolume</code> 调用栈，再用三个可运行的示例把"自己写一个 CSI 驱动"这件事讲透。</p>
+<p>先看全局架构：</p>
+<div class="mermaid">
+graph TD
+    subgraph 控制面["控制面 (Control Plane)"]
+        API[API Server]
+        CM[kube-controller-manager<br/>PV-Binder / PVC-Protection]
+        SCH[kube-scheduler<br/>VolumeBinding Plugin]
+        EXT[external-provisioner<br/>external-attacher<br/>external-resizer<br/>external-snapshotter]
+    end
+
+    subgraph 存储后端["存储后端"]
+        SC[StorageClass 对象]
+        DRV[CSI Controller Service<br/>CreateVolume/DeleteVolume/ControllerPublish]
+        BACKEND[(真实存储<br/>Ceph / EBS / NFS / 本地盘)]
+    end
+
+    subgraph 节点["工作节点 (Node)"]
+        KL[kubelet<br/>VolumeManager]
+        NR[CSI Node Service<br/>NodeStageVolume/NodePublishVolume]
+        MNT[宿主机挂载点<br/>/var/lib/kubelet/pods/.../volumes]
+    end
+
+    API --> CM
+    API --> SCH
+    SCH --> API
+    EXT --> API
+    EXT --> DRV
+    DRV --> BACKEND
+    API --> KL
+    KL --> NR
+    NR --> MNT
+    NR --> BACKEND
+</div>
+<p>注意图里一个关键事实：<strong>CSI Controller 的调用方不是 kubelet，而是 external-provisioner / external-attacher 这些 sidecar</strong>。它们本质上是"把 Kubernetes 的 API 对象变化翻译成 CSI RPC 调用"的翻译官。这是理解整个体系的第一把钥匙。</p>
+<hr>
+<h2 id="核心概念-餐厅后厨的类比"><a href="#核心概念-餐厅后厨的类比" class="headerlink" title="核心概念：餐厅后厨的类比"></a>核心概念：餐厅后厨的类比</h2>
+<p>把 K8s 存储体系想象成一家连锁餐厅的后厨管理：</p>
+<table>
+<thead>
+<tr>
+<th>K8s 概念</th>
+<th>餐厅类比</th>
+<th>关键点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Volume（卷）</strong></td>
+<td>一个"工位"的抽象定义</td>
+<td>Pod spec 里声明"我需要一个可写目录"</td>
+</tr><tr>
+<td><strong>PV（PersistentVolume）</strong></td>
+<td>一块<strong>已经采购入库</strong>的实打实的操作台</td>
+<td>集群级资源，描述"这块台子在哪、多大、什么类型"</td>
+</tr><tr>
+<td><strong>PVC（PersistentVolumeClaim）</strong></td>
+<td>店长提交的<strong>采购申请单</strong></td>
+<td>命名空间级，只写"我要 20GB、可读写、快一点的"</td>
+</tr><tr>
+<td><strong>StorageClass</strong></td>
+<td>采购部的<strong>供应商目录</strong></td>
+<td>定义"找哪家供应商、用什么规格、能不能扩容"</td>
+</tr><tr>
+<td><strong>CSI 驱动</strong></td>
+<td>供应商派来的<strong>安装师傅</strong></td>
+<td>真正执行"送货、安装、接通水电、验收"的人</td>
+</tr><tr>
+<td><strong>kubelet</strong></td>
+<td>后厨的<strong>施工队长</strong></td>
+<td>拿着安装单，按步骤调用师傅，把台子摆到正确位置</td>
+</tr></tbody></table>
+<p>这个类比里最容易被忽略的是"<strong>申请单（PVC）和实物（PV）是异步匹配的</strong>"。店长提交申请单后，采购部（PV-Binder 控制器）在后台找匹配的实物，匹配上了就在两边的记录上盖章（<code>spec.volumeName</code> 和 <code>status.phase: Bound</code>）。这个"盖章"动作就是绑定。</p>
+<p>另一个关键点：<strong>StorageClass 的存在与否，决定了是"先有台子再申请"还是"申请后供应商现做"</strong>。</p>
+<ul>
+<li>没有 StorageClass：静态供给（static provisioning）。管理员先手工创建 PV，PVC 来匹配。</li>
+</ul>
+<ul>
+<li>有 StorageClass：动态供给（dynamic provisioning）。PVC 一提交，external-provisioner 立刻调 CSI 的 <code>CreateVolume</code> 造一块出来。</li>
+</ul>
+<hr>
+<h2 id="原理深度分析"><a href="#原理深度分析" class="headerlink" title="原理深度分析"></a>原理深度分析</h2>
+<h3 id="一-PV-PVC-绑定-一场带乐观锁的-双向奔赴"><a href="#一-PV-PVC-绑定-一场带乐观锁的-双向奔赴" class="headerlink" title="一、PV/PVC 绑定：一场带乐观锁的"双向奔赴""></a>一、PV/PVC 绑定：一场带乐观锁的"双向奔赴"</h3>
+<p>绑定逻辑在 <code>kube-controller-manager</code> 的 <code>pv_controller</code> 里，核心函数是 <code>syncVolume</code> / <code>syncClaim</code>。简化后的关键路径：</p>
+<figure class="highlight go"><pre><code class="language-go">// 源码位置（简化）：pkg/controller/volume/persistentvolume/pv_controller.go
+func (ctrl *PersistentVolumeController) syncClaim(ctx context.Context, claim *v1.PersistentVolumeClaim) error {
+    // 1. 如果 claim 还没绑定，进入绑定流程
+    if claim.Status.Phase != v1.ClaimBound {
+        return ctrl.syncUnboundClaim(ctx, claim)
+    }
+    // 2. 已绑定，校验 PV 是否还健在（防止 PV 被误删）
+    return ctrl.syncBoundClaim(ctx, claim)
+}
+
+func (ctrl *PersistentVolumeController) syncUnboundClaim(ctx, claim) error {
+    // 关键分支：claim 是否指定了 storageClassName
+    if claim.Spec.StorageClassName == nil {
+        // 静态供给路径：走 findBestMatchForClaim，按 capacity/accessModes/label 匹配
+        volume, err := ctrl.findBestMatchForClaim(ctx, claim)
+        // ...
+    } else {
+        // 动态供给路径：找到 StorageClass，委托给 provisioner
+        // 但注意——这里 controller 不直接调 CSI，而是检查是否有
+        // provisioner 已经在 claim 上打好了 annotation
+    }
+}</code></pre></figure>
+<p>真正的绑定是<strong>两步 CAS</strong>，用 <code>resourceVersion</code> 做乐观锁，防止并发绑定同一个 PV：</p>
+<figure class="highlight go"><pre><code class="language-go">// 先更新 PV：把 claimRef 写进去
+newPV, err := ctrl.kubeClient.CoreV1().PersistentVolumes().Update(ctx, pv, metav1.UpdateOptions{})
+// 再更新 PVC：把 volumeName 写进去
+newClaim, err := ctrl.kubeClient.CoreV1().PersistentVolumeClaims(ns).Update(ctx, claim, metav1.UpdateOptions{})</code></pre></figure>
+<p>如果第二步失败，会有回滚逻辑把 PV 的 <code>claimRef</code> 清掉。这就是为什么你偶尔能在日志里看到 <code>claimRef</code> 反复被写入又清除——那是绑定竞争。</p>
+<p><strong>一个反直觉的细节</strong>：PVC 的 <code>status.phase</code> 从 <code>Pending</code> 到 <code>Bound</code> 的转换，<strong>不是 provisioner 直接改的</strong>，而是 PV-Binder 控制器观察到"PV 已创建且 claimRef 匹配"后统一改的。这保证了状态机只有一个写入者，避免状态撕裂。</p>
+<h3 id="二-StorageClass-动态供给-sidecar-模式如何工作"><a href="#二-StorageClass-动态供给-sidecar-模式如何工作" class="headerlink" title="二、StorageClass 动态供给：sidecar 模式如何工作"></a>二、StorageClass 动态供给：sidecar 模式如何工作</h3>
+<p>动态供给的核心是 <code>external-provisioner</code> 这个 sidecar。它启动后 watch 两类对象：PVC 和 StorageClass。当发现一个 PVC 的 <code>storageClassName</code> 指向自己负责的驱动，且 PVC 上没有 <code>volume.kubernetes.io/storage-provisioner</code> 注解时，它就介入。</p>
+<p>流程如下：</p>
+<div class="mermaid">
+sequenceDiagram
+    participant U as 用户
+    participant API as API Server
+    participant EP as external-provisioner
+    participant CSI as CSI Controller
+    participant BE as 存储后端
+    participant Binder as PV-Binder
+
+    U->>API: 提交 PVC (storageClassName=fast-ssd)
+    API->>EP: Watch 到新 PVC
+    EP->>EP: 检查注解/SC 匹配
+    EP->>CSI: gRPC CreateVolume(name, capacity, params)
+    CSI->>BE: 后端创建卷 (如 Ceph RBD image)
+    BE-->>CSI: 返回 volumeID + 拓扑信息
+    CSI-->>EP: CreateVolumeResponse
+    EP->>API: 创建 PV 对象 (spec.csi.volumeHandle=volumeID)
+    EP->>API: 给 PVC 打注解 storage-provisioner
+    Binder->>API: 看到 PV+PVC，执行绑定
+    API-->>U: PVC phase=Bound
+</div>
+<p>这里有个<strong>极其容易踩的坑</strong>：<code>external-provisioner</code> 在创建 PV 时，会随机生成一个以 <code>pvc-</code> 开头的 UUID 作为 PV 名。如果你看到 PV 名字是 <code>pvc-3f2a1b...</code> 这种，说明它是动态供给的。而 <code>volumeHandle</code> 字段才是后端真正的卷 ID——<strong>PV 删除时，CSI 的 <code>DeleteVolume</code> 用的就是 <code>volumeHandle</code>，不是 PV 名</strong>。</p>
+<h3 id="三-CSI-契约-三个-Service-的职责切分"><a href="#三-CSI-契约-三个-Service-的职责切分" class="headerlink" title="三、CSI 契约：三个 Service 的职责切分"></a>三、CSI 契约：三个 Service 的职责切分</h3>
+<p>CSI（Container Storage Interface）规范定义了三组 gRPC Service，理解它们的职责边界是避坑的关键：</p>
+<p><strong>1. Identity Service（所有组件都要实现）</strong></p>
+<figure class="highlight protobuf"><pre><code class="language-protobuf">service Identity {
+  rpc GetPluginInfo(GetPluginInfoRequest) returns (GetPluginInfoResponse);
+  rpc GetPluginCapabilities(...) returns (GetPluginCapabilitiesResponse);
+  rpc Probe(ProbeRequest) returns (ProbeResponse);
+}</code></pre></figure>
+<p><code>Probe</code> 是<strong>健康探针</strong>。开头那个故障里，kubelet 反复超时，就是因为它调 <code>NodeStageVolume</code> 前会先确认插件存活。<code>Probe</code> 必须能快速返回，否则 kubelet 会认为节点存储不健康。</p>
+<p><strong>2. Controller Service（跑在控制面，由 sidecar 调用）</strong></p>
+<p>核心是 <code>CreateVolume</code> / <code>DeleteVolume</code> / <code>ControllerPublishVolume</code> / <code>ControllerUnpublishVolume</code> / <code>CreateSnapshot</code>。注意 <code>ControllerPublishVolume</code> 的语义：它表示"把卷<strong>挂到某个节点</strong>"，返回的是<strong>节点侧的设备路径</strong>（比如 <code>/dev/rbd0</code>）。这一步在云厂商场景下是"把 EBS 卷 attach 到 EC2 实例"，在 Ceph 场景下是"把 RBD image map 到节点"。</p>
+<p><strong>3. Node Service（跑在每个节点，由 kubelet 调用）</strong></p>
+<p>核心是 <code>NodeStageVolume</code> / <code>NodePublishVolume</code> / <code>NodeUnpublishVolume</code> / <code>NodeUnstageVolume</code>。这里的<strong>两阶段挂载</strong>是最容易混淆的地方：</p>
+<ul>
+<li><code>NodeStageVolume</code>：把卷全局挂载到一个 <strong>staging 路径</strong>，比如 <code>/var/lib/kubelet/plugins/kubernetes.io/csi/xxx/staging/volumeID</code>。这是<strong>节点级共享</strong>的，同一个卷在节点上只 stage 一次。</li>
+</ul>
+<ul>
+<li><code>NodePublishVolume</code>：把 staging 路径 <strong>bind mount</strong> 到 Pod 的最终路径 <code>/var/lib/kubelet/pods/<podUID>/volumes/xxx/mount</code>。这是<strong>Pod 级</strong>的，每个 Pod 一次。</li>
+</ul>
+<p>为什么要两阶段？因为<strong>块存储设备在节点上只能被挂载一次</strong>，但同一个卷可能被多个 Pod 使用（<code>ReadWriteMany</code> 或同一 Pod 多容器）。Stage 解决"设备独占"，Publish 解决"多消费者隔离"。这是 CSI 设计里最精妙的一笔。</p>
+<p>kubelet 侧调用栈（简化）：</p>
+<figure class="highlight go"><pre><code class="language-go">// pkg/volume/csi/csi_mounter.go
+func (c *csiMountMgr) SetUpAt(dir string, mounterArgs volume.MounterArgs) error {
+    // 1. 通过 socket 连接 CSI Node 插件
+    csi, err := c.csiClientBuilder.CreateCSIClient(...)
+    // 2. 若卷是块设备或需要全局挂载，先 NodeStage
+    if c.volumeCapability.AccessMode.Mode != ... {
+        err = csi.NodeStageVolume(...)
+    }
+    // 3. NodePublish 到 Pod 目录
+    err = csi.NodePublishVolume(...)
+    // 4. 写 mount 记录到 volume manager state
+    return c.recordMount(dir, ...)
+}</code></pre></figure>
+<p><strong>注意第 1 步的 socket 路径</strong>：<code>/var/lib/kubelet/plugins/<driver-name>/csi.sock</code>。开头那个故障，就是这个 socket 文件存在但无人监听。kubelet 的 <code>CreateCSIClient</code> 会重试，直到 <code>context deadline exceeded</code>。所以<strong>排查 CSI 挂载超时，第一件事应该是 <code>ss -xl | grep csi.sock</code> 确认有进程在 listen</strong>，而不是去查后端存储。</p>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<h3 id="示例-1-一个最小可运行的-CSI-Node-Service-Go"><a href="#示例-1-一个最小可运行的-CSI-Node-Service-Go" class="headerlink" title="示例 1：一个最小可运行的 CSI Node Service（Go）"></a>示例 1：一个最小可运行的 CSI Node Service（Go）</h3>
+<p>这个示例实现了 <code>NodeStageVolume</code> / <code>NodePublishVolume</code>，用本地目录模拟存储，能真实跑起来验证两阶段挂载。</p>
+<figure class="highlight go"><pre><code class="language-go">// main.go —— 极简 CSI Node 插件，用于理解两阶段挂载
+package main
+
+import (
+	&quot;context&quot;
+	&quot;fmt&quot;
+	&quot;net&quot;
+	&quot;os&quot;
+	&quot;path/filepath&quot;
+
+	&quot;github.com/container-storage-interface/spec/lib/go/csi&quot;
+	&quot;google.golang.org/grpc&quot;
+	&quot;google.golang.org/grpc/codes&quot;
+	&quot;google.golang.org/grpc/status&quot;
+	&quot;k8s.io/mount-utils&quot;
+)
+
+const (
+	driverName = &quot;example.csi.local&quot;
+	nodeID     = &quot;node-1&quot;
+	// 后端卷的根目录，模拟&quot;存储服务器&quot;上的卷数据
+	backendRoot = &quot;/var/lib/csi-backend&quot;
+	// 插件 socket 目录，必须与 kubelet 配置一致
+	pluginDir = &quot;/var/lib/kubelet/plugins/example.csi.local&quot;
+)
+
+type nodeServer struct {
+	csi.UnimplementedNodeServer
+	mounter mount.Interface
+}
+
+// NodeStageVolume：把后端卷&quot;全局&quot;挂载到 staging 路径
+// 注意：同一个 volumeID 在节点上只会成功 stage 一次
+func (s *nodeServer) NodeStageVolume(ctx context.Context, req *csi.NodeStageVolumeRequest) (*csi.NodeStageVolumeResponse, error) {
+	if req.VolumeId == &quot;&quot; || req.StagingTargetPath == &quot;&quot; {
+		return nil, status.Error(codes.InvalidArgument, &quot;volumeId 和 stagingTargetPath 必填&quot;)
+	}
+
+	// 1. 创建 staging 目标目录
+	if err := os.MkdirAll(req.StagingTargetPath, 0750); err != nil {
+		return nil, status.Errorf(codes.Internal, &quot;创建 staging 目录失败: %v&quot;, err)
+	}
+
+	// 2. 幂等检查：已挂载则直接返回
+	notMounted, err := s.mounter.IsLikelyNotMountPoint(req.StagingTargetPath)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, &quot;检查挂载点失败: %v&quot;, err)
+	}
+	if !notMounted {
+		// 已经 stage 过了，幂等返回
+		return &amp;csi.NodeStageVolumeResponse{}, nil
+	}
+
+	// 3. 真实 CSI 驱动这里会：map RBD / attach EBS / 连接 iSCSI
+	//    本示例用 bind mount 模拟：把 backendRoot/&lt;volumeID&gt; 挂到 staging 路径
+	src := filepath.Join(backendRoot, req.VolumeId)
+	if err := os.MkdirAll(src, 0750); err != nil {
+		return nil, status.Errorf(codes.Internal, &quot;准备后端目录失败: %v&quot;, err)
+	}
+	if err := s.mounter.Mount(src, req.StagingTargetPath, &quot;&quot;, []string{&quot;bind&quot;}); err != nil {
+		return nil, status.Errorf(codes.Internal, &quot;stage 挂载失败: %v&quot;, err)
+	}
+	return &amp;csi.NodeStageVolumeResponse{}, nil
+}
+
+// NodePublishVolume：把 staging 路径 bind 到 Pod 最终目录
+// 每个 Pod 调用一次，支持多 Pod 共享同一卷
+func (s *nodeServer) NodePublishVolume(ctx context.Context, req *csi.NodePublishVolumeRequest) (*csi.NodePublishVolumeResponse, error) {
+	if req.TargetPath == &quot;&quot; || req.StagingTargetPath == &quot;&quot; {
+		return nil, status.Error(codes.InvalidArgument, &quot;targetPath 和 stagingTargetPath 必填&quot;)
+	}
+	if err := os.MkdirAll(req.TargetPath, 0750); err != nil {
+		return nil, status.Errorf(codes.Internal, &quot;创建 target 目录失败: %v&quot;, err)
+	}
+
+	notMounted, err := s.mounter.IsLikelyNotMountPoint(req.TargetPath)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, &quot;检查 target 失败: %v&quot;, err)
+	}
+	if !notMounted {
+		return &amp;csi.NodePublishVolumeResponse{}, nil // 幂等
+	}
+
+	// 关键：源是 staging 路径，不是后端路径
+	// 这样多个 Pod 的 target 都指向同一个 staging，实现共享
+	opts := []string{&quot;bind&quot;}
+	if req.Readonly {
+		opts = append(opts, &quot;ro&quot;)
+	}
+	if err := s.mounter.Mount(req.StagingTargetPath, req.TargetPath, &quot;&quot;, opts); err != nil {
+		return nil, status.Errorf(codes.Internal, &quot;publish 挂载失败: %v&quot;, err)
+	}
+	return &amp;csi.NodePublishVolumeResponse{}, nil
+}
+
+func (s *nodeServer) NodeUnpublishVolume(ctx context.Context, req *csi.NodeUnpublishVolumeRequest) (*csi.NodeUnpublishVolumeResponse, error) {
+	if req.TargetPath == &quot;&quot; {
+		return nil, status.Error(codes.InvalidArgument, &quot;targetPath 必填&quot;)
+	}
+	// 幂等：不存在也算成功
+	if _, err := os.Stat(req.TargetPath); os.IsNotExist(err) {
+		return &amp;csi.NodeUnpublishVolumeResponse{}, nil
+	}
+	if err := s.mounter.Unmount(req.TargetPath); err != nil {
+		return nil, status.Errorf(codes.Internal, &quot;unpublish 卸载失败: %v&quot;, err)
+	}
+	return &amp;csi.NodeUnpublishVolumeResponse{}, nil
+}
+
+func (s *nodeServer) NodeUnstageVolume(ctx context.Context, req *csi.NodeUnstageVolumeRequest) (*csi.NodeUnstageVolumeResponse, error) {
+	if req.StagingTargetPath == &quot;&quot; {
+		return nil, status.Error(codes.InvalidArgument, &quot;stagingTargetPath 必填&quot;)
+	}
+	if _, err := os.Stat(req.StagingTargetPath); os.IsNotExist(err) {
+		return &amp;csi.NodeUnstageVolumeResponse{}, nil
+	}
+	if err := s.mounter.Unmount(req.StagingTargetPath); err != nil {
+		return nil, status.Errorf(codes.Internal, &quot;unstage 卸载失败: %v&quot;, err)
+	}
+	return &amp;csi.NodeUnstageVolumeResponse{}, nil
+}
+
+func (s *nodeServer) NodeGetInfo(ctx context.Context, req *csi.NodeGetInfoRequest) (*csi.NodeGetInfoResponse, error) {
+	return &amp;csi.NodeGetInfoResponse{NodeId: nodeID}, nil
+}
+
+func main() {
+	// 必须先保证 socket 目录存在
+	if err := os.MkdirAll(pluginDir, 0750); err != nil {
+		panic(err)
+	}
+	// 清理残留 socket —— 这是防止&quot;死电话线&quot;故障的关键！
+	// 节点重启后旧 socket 文件可能残留，不清理会导致 kubelet 连到死 socket
+	sockPath := filepath.Join(pluginDir, &quot;csi.sock&quot;)
+	os.Remove(sockPath)
+
+	lis, err := net.Listen(&quot;unix&quot;, sockPath)
+	if err != nil {
+		panic(fmt.Sprintf(&quot;监听 socket 失败: %v&quot;, err))
+	}
+	grpcServer := grpc.NewServer()
+	csi.RegisterNodeServer(grpcServer, &amp;nodeServer{
+		mounter: mount.New(&quot;&quot;),
+	})
+	fmt.Printf(&quot;CSI node plugin listening on %s\n&quot;, sockPath)
+	if err := grpcServer.Serve(lis); err != nil {
+		panic(err)
+	}
+}</code></pre></figure>
+<p>关键注释点：</p>
+<ul>
+<li><strong><code>os.Remove(sockPath)</code> 是防"死 socket"的核心</strong>。生产环境里应该由 initContainer 或启动脚本做这件事。</li>
+</ul>
+<ul>
+<li><strong>幂等性是 CSI 的硬要求</strong>。<code>NodeStageVolume</code> / <code>NodePublishVolume</code> 可能被 kubelet 重试多次，重复调用必须返回成功而不是报错。</li>
+</ul>
+<ul>
+<li><strong><code>NodePublishVolume</code> 的源必须是 staging 路径</strong>，这是两阶段挂载的精髓。</li>
+</ul>
+<h3 id="示例-2-StorageClass-PVC-StatefulSet-完整部署清单"><a href="#示例-2-StorageClass-PVC-StatefulSet-完整部署清单" class="headerlink" title="示例 2：StorageClass + PVC + StatefulSet 完整部署清单"></a>示例 2：StorageClass + PVC + StatefulSet 完整部署清单</h3>
+<figure class="highlight yaml"><pre><code class="language-yaml"># 1. StorageClass：定义&quot;供应商目录&quot;
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: fast-ssd
+# provisioner 必须与 CSI 驱动注册的名字完全一致
+# 这个名字由 external-provisioner 启动参数 --csi-address 和驱动名决定
+provisioner: example.csi.local
+# 立即绑定：PVC 一创建就供给；设为 WaitForFirstConsumer 则等 Pod 调度后再供给
+# 后者能保证卷创建在 Pod 所在可用区，是云上多 AZ 场景的必选项
+volumeBindingMode: WaitForFirstConsumer
+# 回收策略：Delete 表示 PVC 删除时连带删后端卷；Retain 保留数据
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+parameters:
+  # 这些 k/v 会原样透传给 CSI CreateVolume 的 parameters
+  type: ssd
+  iops: &quot;5000&quot;
+---
+# 2. PVC：采购申请单
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-mysql-0
+  namespace: prod
+spec:
+  accessModes:
+    - ReadWriteOnce          # 单节点读写，块存储的典型模式
+  storageClassName: fast-ssd
+  resources:
+    requests:
+      storage: 20Gi
+---
+# 3. StatefulSet：使用 PVC 模板
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: prod
+spec:
+  serviceName: mysql
+  replicas: 3
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: password
+  # volumeClaimTemplates 会为每个 Pod 生成独立的 PVC：data-mysql-0/1/2
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [&quot;ReadWriteOnce&quot;]
+        storageClassName: fast-ssd
+        resources:
+          requests:
+            storage: 20Gi</code></pre></figure>
+<p><strong>为什么 <code>volumeBindingMode: WaitForFirstConsumer</code> 这么重要？</strong> 在 AWS/GCP 这类多可用区环境里，EBS 卷创建在哪个 AZ 就只能在哪个 AZ 挂载。如果 PVC 一创建就供给卷（<code>Immediate</code>），卷可能被创建在 AZ-a，而 Pod 被调度到 AZ-b，结果 Pod 永远 <code>ContainerCreating</code>。<code>WaitForFirstConsumer</code> 让调度器先决定 Pod 落在哪个节点，再触发卷创建，从根上避免这个问题。</p>
+<h3 id="示例-3-用-Python-调-CSI-socket-做健康检查-排障脚本"><a href="#示例-3-用-Python-调-CSI-socket-做健康检查-排障脚本" class="headerlink" title="示例 3：用 Python 调 CSI socket 做健康检查（排障脚本）"></a>示例 3：用 Python 调 CSI socket 做健康检查（排障脚本）</h3>
+<p>生产环境里，排查 CSI 问题最实用的工具就是直接调 gRPC。这个脚本能快速定位"是插件挂了还是后端挂了"。</p>
+<figure class="highlight python"><pre><code class="language-python">#!/usr/bin/env python3
+&quot;&quot;&quot;
+csi_probe.py —— 直连 CSI socket 做健康检查
+
+用法：
+  python3 csi_probe.py --socket /var/lib/kubelet/plugins/example.csi.local/csi.sock \
+                       --mode node --volume-id vol-123 \
+                       --staging /var/lib/kubelet/plugins/kubernetes.io/csi/.../staging/vol-123
+
+依赖：pip install grpcio grpcio-tools
+然后从 csi-spec 仓库生成 pb2：
+  python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. csi.proto
+&quot;&quot;&quot;
+import argparse
+import socket as pysocket
+import sys
+
+import grpc
+from csi_pb2 import (  # 由 csi.proto 生成
+    NodeGetInfoRequest,
+    ProbeRequest,
+)
+from csi_pb2_grpc import IdentityStub, NodeStub
+
+
+def check_socket_alive(path: str) -&gt; bool:
+    &quot;&quot;&quot;第一道检查：socket 文件存在且有进程在 listen&quot;&quot;&quot;
+    try:
+        # AF_UNIX 探测：能 connect 说明有人在 listen
+        s = pysocket.socket(pysocket.AF_UNIX, pysocket.SOCK_STREAM)
+        s.settimeout(2)
+        s.connect(path)
+        s.close()
+        return True
+    except (OSError, pysocket.timeout):
+        return False
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument(&quot;--socket&quot;, required=True)
+    p.add_argument(&quot;--mode&quot;, choices=[&quot;identity&quot;, &quot;node&quot;], default=&quot;identity&quot;)
+    p.add_argument(&quot;--volume-id&quot;, default=&quot;&quot;)
+    p.add_argument(&quot;--staging&quot;, default=&quot;&quot;)
+    args = p.parse_args()
+
+    # Step 1：先看 socket 是否真的活着 —— 对应开头那个故障
+    if not check_socket_alive(args.socket):
+        print(f&quot;[FAIL] socket {args.socket} 无人监听。&quot;)
+        print(&quot;       典型原因：插件 Pod 未启动 / 节点重启后残留死 socket。&quot;)
+        print(&quot;       修复：kubectl -n kube-system delete pod &lt;csi-node-pod&gt; 让其重建。&quot;)
+        sys.exit(2)
+    print(f&quot;[OK] socket {args.socket} 存活&quot;)
+
+    # Step 2：建 gRPC channel，注意 unix:// 前缀
+    channel = grpc.insecure_channel(f&quot;unix://{args.socket}&quot;)
+
+    # Step 3：调 Identity.Probe —— 判断插件是否 ready
+    identity = IdentityStub(channel)
+    try:
+        resp = identity.Probe(ProbeRequest(), timeout=5)
+        ready = resp.ready.value if hasattr(resp, &quot;ready&quot;) else True
+        print(f&quot;[{&#x27;OK&#x27; if ready else &#x27;WARN&#x27;}] Probe.ready = {ready}&quot;)
+    except grpc.RpcError as e:
+        print(f&quot;[FAIL] Probe 调用失败: {e.code()} {e.details()}&quot;)
+        print(&quot;       说明插件进程活着但内部异常，检查插件日志。&quot;)
+        sys.exit(3)
+
+    # Step 4：Node 模式下看 NodeGetInfo，确认节点身份
+    if args.mode == &quot;node&quot;:
+        node = NodeStub(channel)
+        info = node.NodeGetInfo(NodeGetInfoRequest(), timeout=5)
+        print(f&quot;[OK] NodeGetInfo.node_id = {info.node_id}&quot;)
+        print(f&quot;     max_volumes_per_node = {info.max_volumes_per_node}&quot;)
+        # 如果有 staging 路径，可以进一步检查它是否已挂载
+        if args.staging:
+            import os
+            if os.path.ismount(args.staging):
+                print(f&quot;[OK] staging 路径 {args.staging} 已挂载&quot;)
+            else:
+                print(f&quot;[WARN] staging 路径 {args.staging} 未挂载&quot;)
+                print(&quot;       说明 NodeStageVolume 尚未成功，检查 Controller 侧 attach 状态。&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()</code></pre></figure>
+<p>这个脚本的价值在于<strong>把排障顺序固定下来</strong>：先确认 socket 活着，再确认插件 ready，最后确认挂载状态。三步走能把"存储慢"和"插件死"彻底区分开。</p>
+<hr>
+<h2 id="方案对比-静态供给-vs-动态供给-vs-手动-hostPath"><a href="#方案对比-静态供给-vs-动态供给-vs-手动-hostPath" class="headerlink" title="方案对比：静态供给 vs 动态供给 vs 手动 hostPath"></a>方案对比：静态供给 vs 动态供给 vs 手动 hostPath</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>静态 PV</th>
+<th>动态供给（StorageClass）</th>
+<th>hostPath / emptyDir</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>供给方式</strong></td>
+<td>管理员手工建 PV</td>
+<td>自动调 CSI <code>CreateVolume</code></td>
+<td>Pod 直接用节点本地目录</td>
+</tr><tr>
+<td><strong>生命周期</strong></td>
+<td>PV 独立于 Pod</td>
+<td>随 PVC 联动（Delete 策略下）</td>
+<td>随 Pod 销毁（emptyDir）</td>
+</tr><tr>
+<td><strong>可移植性</strong></td>
+<td>中（依赖手工）</td>
+<td>高（跨云/跨集群一致）</td>
+<td>低（绑定节点）</td>
+</tr><tr>
+<td><strong>多节点调度</strong></td>
+<td>需配合 nodeAffinity</td>
+<td><code>WaitForFirstConsumer</code> 自动处理</td>
+<td>只能用 <code>nodeName</code> 钉死</td>
+</tr><tr>
+<td><strong>扩容能力</strong></td>
+<td>需手工换 PV</td>
+<td><code>allowVolumeExpansion: true</code> 后可在线扩</td>
+<td>不支持</td>
+</tr><tr>
+<td><strong>快照/备份</strong></td>
+<td>靠后端工具</td>
+<td>CSI Snapshot API 标准化</td>
+<td>无标准方案</td>
+</tr><tr>
+<td><strong>适用场景</strong></td>
+<td>遗留存储、NFS 共享盘</td>
+<td>生产环境绝大多数场景</td>
+<td>临时缓存、单点测试</td>
+</tr></tbody></table>
+<p><strong>几个容易混淆的边界</strong>：</p>
+<ul>
+<li><strong>NFS 用静态还是动态？</strong> 两者都行。生产推荐用 <code>nfs-subdir-external-provisioner</code> 做动态供给，因为每个 PVC 会得到独立子目录，删除时能自动清理，避免多个 PVC 互相污染。静态 PV 指向同一个 NFS 根目录是常见的"数据串台"事故来源。</li>
+</ul>
+<ul>
+<li><strong>hostPath 什么时候能用？</strong> 只有一种情况：DaemonSet 需要读节点上的系统文件（比如日志采集器读 <code>/var/log</code>）。业务 Pod 用 hostPath 等于放弃了调度灵活性，Pod 一漂移数据就没了。</li>
+</ul>
+<ul>
+<li><strong><code>ReadWriteMany</code> 不是 StorageClass 的能力，是后端的</strong>。EBS 不支持 RWX，你配了也没用，kubelet 会在 <code>NodePublishVolume</code> 阶段报错。判断标准很简单：<strong>块存储（EBS/RBD/iSCSI）只能 RWO；文件存储（NFS/CephFS/EFS）才支持 RWX</strong>。</li>
+</ul>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<h3 id="坑-1-WaitForFirstConsumer-与-nodeAffinity-冲突"><a href="#坑-1-WaitForFirstConsumer-与-nodeAffinity-冲突" class="headerlink" title="坑 1：<code>WaitForFirstConsumer</code> 与 <code>nodeAffinity</code> 冲突"></a>坑 1：<code>WaitForFirstConsumer</code> 与 <code>nodeAffinity</code> 冲突</h3>
+<p>有些老 PVC 会手工写 <code>nodeAffinity</code>，同时又用了 <code>WaitForFirstConsumer</code> 的 StorageClass。调度器的 <code>VolumeBinding</code> 插件在评估时，会同时考虑 <code>nodeAffinity</code> 和拓扑，结果可能是"无节点满足"。<strong>建议：用了动态供给就别写 <code>nodeAffinity</code></strong>，让拓扑约束由 CSI 的 <code>topologyKeys</code> 自动处理。</p>
+<h3 id="坑-2-PVC-卡在-Pending-事件里什么都没写"><a href="#坑-2-PVC-卡在-Pending-事件里什么都没写" class="headerlink" title="坑 2：PVC 卡在 <code>Pending</code>，事件里什么都没写"></a>坑 2：PVC 卡在 <code>Pending</code>，事件里什么都没写</h3>
+<p>这通常意味着 <code>external-provisioner</code> 根本没看到这个 PVC。排查顺序：</p>
+<ol>
+<li><code>kubectl get sc <name> -o yaml</code> 看 <code>provisioner</code> 字段是否与驱动名一致；</li>
+<li><code>kubectl -n kube-system logs deploy/<provisioner> --tail=100</code> 看有没有报错；</li>
+<li>检查 PVC 上是否被别的 provisioner 打了注解（<code>volume.kubernetes.io/storage-provisioner</code>），多个 provisioner 抢同一个 PVC 会导致互相覆盖。</li>
+</ol>
+<h3 id="坑-3-删除-PVC-后-PV-还在-数据-删不掉"><a href="#坑-3-删除-PVC-后-PV-还在-数据-删不掉" class="headerlink" title="坑 3：删除 PVC 后 PV 还在，数据"删不掉""></a>坑 3：删除 PVC 后 PV 还在，数据"删不掉"</h3>
+<p><code>reclaimPolicy: Retain</code> 的 PV 在 PVC 删除后会进入 <code>Released</code> 状态，<strong>不会自动回收</strong>。这是设计如此，防止误删数据。但很多人以为删了 PVC 就释放了空间，结果后端磁盘越积越多。<strong>建议：生产环境显式设置 <code>reclaimPolicy</code>，并配置监控告警统计 <code>Released</code> 状态的 PV 数量</strong>。</p>
+<h3 id="坑-4-扩容后-Pod-里看到的还是旧容量"><a href="#坑-4-扩容后-Pod-里看到的还是旧容量" class="headerlink" title="坑 4：扩容后 Pod 里看到的还是旧容量"></a>坑 4：扩容后 Pod 里看到的还是旧容量</h3>
+<p>PVC 扩容分两步：<code>kubectl patch pvc</code> 改 <code>spec.resources.requests.storage</code>，然后 CSI 的 <code>ControllerExpandVolume</code> 在后台执行。<strong>但文件系统扩容需要触发</strong>：对于 ext4/xfs，CSI 驱动会在下一次 Pod 重启时调 <code>NodeExpandVolume</code> 做 <code>resize2fs</code>。所以<strong>扩容后必须重启 Pod 才能看到新容量</strong>，这一点在文档里常常被忽略。</p>
+<h3 id="坑-5-节点重启后的-死-socket"><a href="#坑-5-节点重启后的-死-socket" class="headerlink" title="坑 5：节点重启后的"死 socket""></a>坑 5：节点重启后的"死 socket"</h3>
+<p>回到开头的故障。根因是 kubelet 重启后，CSI Node 插件 Pod 还没起来，但 socket 文件残留。<strong>防御措施</strong>：</p>
+<ul>
+<li>CSI Node 插件用 <code>DaemonSet</code> 部署，配置 <code>hostPID: true</code> 和 <code>livenessProbe</code> 探针指向 <code>/healthz</code>；</li>
+</ul>
+<ul>
+<li>在插件启动脚本里 <code>rm -f /var/lib/kubelet/plugins/<driver>/csi.sock</code>（如示例 1 所示）；</li>
+</ul>
+<ul>
+<li>给 kubelet 配置 <code>--volume-plugin-dir</code> 并确保目录权限正确。</li>
+</ul>
+<h3 id="最佳实践清单"><a href="#最佳实践清单" class="headerlink" title="最佳实践清单"></a>最佳实践清单</h3>
+<ol>
+<li><strong>StorageClass 一律用 <code>WaitForFirstConsumer</code></strong>，除非你明确知道后端是单 AZ 且不关心拓扑。</li>
+<li><strong>生产环境 <code>reclaimPolicy</code> 用 <code>Retain</code></strong>，配合定时清理脚本，比 <code>Delete</code> 安全得多。</li>
+<li><strong>PVC 命名与 StatefulSet 对齐</strong>：<code>volumeClaimTemplates</code> 生成的 PVC 名是 <code><template>-<statefulset>-<ordinal></code>，不要手工创建同名 PVC 覆盖它。</li>
+<li><strong>监控三个指标</strong>：<code>kube_persistentvolume_status_phase{phase="Failed"}</code>、<code>kube_persistentvolumeclaim_status_phase{phase="Pending"}</code>、CSI 驱动自身的 <code>Probe</code> 失败次数。</li>
+<li><strong>CSI 插件必须实现幂等</strong>：所有 <code>Node*</code> 和 <code>Controller*</code> 接口在重复调用时必须返回成功，而不是 <code>AlreadyExists</code>。</li>
+<li><strong>不要用 <code>emptyDir</code> 存需要持久化的数据</strong>，哪怕加了 <code>medium: Memory</code>——节点重启后数据就没了，这是最常见的"我以为它持久化了"事故。</li>
+</ol>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头的那个凌晨故障。它的本质是：<strong>PV/PVC/StorageClass 这套 API 层是"声明式合同"，而 CSI 是"命令式执行"</strong>。合同签得再漂亮，执行方（CSI 插件）挂了，kubelet 的施工队长就只能对着死 socket 反复拨号。</p>
+<p>三层抽象各自的边界，用一句话概括：</p>
+<ul>
+<li><strong>PV/PVC</strong>：解决"申请与实物解耦"，让 Pod 不关心存储细节，让存储生命周期独立于 Pod；</li>
+</ul>
+<ul>
+<li><strong>StorageClass</strong>：解决"供给自动化"，把"找供应商"这个人工步骤变成声明式配置；</li>
+</ul>
+<ul>
+<li><strong>CSI</strong>：解决"厂商中立"，用一组 gRPC 契约把"怎么造卷、怎么挂卷"标准化，让任何存储都能接入 K8s。</li>
+</ul>
+<p>延伸思考：CSI 之后，存储的下一个抽象是什么？目前社区在推进的 <strong><code>VolumeAttributesClass</code></strong>（动态调整 IOPS/吞吐）和 <strong><code>CSI Migration</code></strong>（把 in-tree 驱动全部迁出）是两条主线。前者让"存储性能"也能像 CPU/内存一样声明式配置，后者则彻底把存储代码从 K8s 主干剥离。理解今天这三层抽象，是读懂这两个未来方向的前提——因为它们的本质，仍然是在"声明式合同"和"命令式执行"之间找新的平衡点。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
