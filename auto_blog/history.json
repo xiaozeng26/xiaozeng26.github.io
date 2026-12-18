@@ -853,6 +853,13 @@
       "subtopic": "K8s 存储体系：PV/PVC、StorageClass 与 CSI 驱动",
       "date": "2026-12-17",
       "url": "/2026/12/18/从-挂载失败-到 CSI：拆解 K8s 存储三层抽象的真实边界/"
+    },
+    {
+      "title": "线上服务偶发 2 秒延迟，别急着甩锅给网络：用 tcpdump 和内核源码把锅精准定位到具体那一跳",
+      "category": "network",
+      "subtopic": "网络故障排查：抓包分析与 tcpdump 实战",
+      "date": "2026-12-18",
+      "url": "/2026/12/19/线上服务偶发 2 秒延迟，别急着甩锅给网络：用 tcpdump 和内核源码把锅精准定位到具体那一跳/"
     }
   ],
   "used_subtopics": {
@@ -1037,6 +1044,7 @@
     "从单体 Agent 到 Agent 生态：插件化与可扩展架构": "885d18eca6085ef6eeaa7e410f889c3a016e6c2817e0ba826fcbec8a16c68f9f",
     "NumPy 广播机制与 ndarray 底层存储": "4f7b42419f5e955ea540862baece2b04a9a623cf94dc961eb034b599671f2581",
     "Linux 文件系统：inode、软硬链接与日志文件系统": "ba95305884d23d02f7278eb930de388e34927db2720813809ade9e6a65248fd6",
-    "K8s 存储体系：PV/PVC、StorageClass 与 CSI 驱动": "901d2e7c9755792724b88014a0f5d4fce4b2cf5a0cefd0bf751b3e408764a66b"
+    "K8s 存储体系：PV/PVC、StorageClass 与 CSI 驱动": "901d2e7c9755792724b88014a0f5d4fce4b2cf5a0cefd0bf751b3e408764a66b",
+    "网络故障排查：抓包分析与 tcpdump 实战": "9265bedfad43a94b9ace9e96201115c3000dce651f148606e09e5d4635fdb911"
   }
 }
