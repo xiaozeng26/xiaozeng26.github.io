@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍 | 小曾博客</title>
+  <meta name="description" content="响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍 引言 一个真实场景：三位工程师在 Code Review 中吵了起来。Vue 组的同事说\"Redux 那套 action/reducer 就是仪式感过重\"，React 组的同事反驳\"Pinia 的响应式代理让你不知道状态什么时候变的，调试像在黑暗中摸象\"，第三位刚把项目从 Redux 迁到 Zustand 的同事">
+  <meta name="keywords" content="frontend,vue,react,typescript,javascript,nodejs">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍">
+  <meta name="twitter:description" content="响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍 引言 一个真实场景：三位工程师在 Code Review 中吵了起来。Vue 组的同事说\"Redux 那套 action/reducer 就是仪式感过重\"，React 组的同事反驳\"Pinia 的响应式代理让你不知道状态什么时候变的，调试像在黑暗中摸象\"，第三位刚把项目从 Redux 迁到 Zustand 的同事">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2574">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍 引言 一个真实场景：三位工程师在 Code Review 中吵了起来。Vue 组的同事说\"Redux 那套 action/reducer 就是仪式感过重\"，React 组的同事反驳\"Pinia 的响应式代理让你不知道状态什么时候变的，调试像在黑暗中摸象\"，第三位刚把项目从 Redux 迁到 Zustand 的同事">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2574">
+  <meta property="article:published_time" content="2026-12-20T00:15:25.000Z">
+  <meta property="article:modified_time" content="2026-12-20T00:15:25.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#响应式魔法-vs-不可变契约-Pinia-Redux-与-Zustand-的架构取舍"><span class="toc-text">响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-三家后厨的运作方式"><span class="toc-text">核心概念：三家后厨的运作方式</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析"><span class="toc-text">源码/原理深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#一-Pinia-响应式系统就是它的引擎"><span class="toc-text">一、Pinia：响应式系统就是它的引擎</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#二-Redux-不可变契约-订阅通知"><span class="toc-text">二、Redux：不可变契约 + 订阅通知</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#三-Zustand-外部-store-手动订阅粒度"><span class="toc-text">三、Zustand：外部 store + 手动订阅粒度</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-Pinia-带持久化与跨-store-依赖的购物车"><span class="toc-text">示例 1：Pinia —— 带持久化与跨 store 依赖的购物车</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-Redux-Toolkit-带-Immer-的规范化状态与选择器"><span class="toc-text">示例 2：Redux Toolkit —— 带 Immer 的规范化状态与选择器</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-Zustand-切片模式-选择器-中间件"><span class="toc-text">示例 3：Zustand —— 切片模式 + 选择器 + 中间件</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比"><span class="toc-text">方案对比</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#与-MobX-Jotai-Valtio-的简短对比"><span class="toc-text">与 MobX / Jotai / Valtio 的简短对比</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#Pinia-的坑"><span class="toc-text">Pinia 的坑</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#Redux-的坑"><span class="toc-text">Redux 的坑</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#Zustand-的坑"><span class="toc-text">Zustand 的坑</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#通用最佳实践"><span class="toc-text">通用最佳实践</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=2574)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-20"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-20</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-20"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-20</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">frontend</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="响应式魔法-vs-不可变契约-Pinia-Redux-与-Zustand-的架构取舍"><a href="#响应式魔法-vs-不可变契约-Pinia-Redux-与-Zustand-的架构取舍" class="headerlink" title="响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍"></a>响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>一个真实场景：三位工程师在 Code Review 中吵了起来。Vue 组的同事说"Redux 那套 action/reducer 就是仪式感过重"，React 组的同事反驳"Pinia 的响应式代理让你不知道状态什么时候变的，调试像在黑暗中摸象"，第三位刚把项目从 Redux 迁到 Zustand 的同事甩出一句"我 300 行代码删到 40 行，但我也说不清它为什么能工作"。</p>
+<p>这场争论的本质，不是 API 好坏之争，而是<strong>三种完全不同的状态心智模型</strong>之争：</p>
+<ul>
+<li><strong>Pinia</strong>：状态是可变的响应式对象，框架帮你追踪依赖。</li>
+</ul>
+<ul>
+<li><strong>Redux</strong>：状态是不可变快照，变更必须经过显式的 reducer 契约。</li>
+</ul>
+<ul>
+<li><strong>Zustand</strong>：状态是可变的外壳 + 不可变更新约定，把订阅粒度交给选择器。</li>
+</ul>
+<p>三者背后对应三种架构哲学：<strong>魔法（隐式追踪）</strong>、<strong>契约（显式约束）</strong>、<strong>极简（可控的手动挡）</strong>。本文会从源码层面拆开它们的运行时内核，用可运行代码演示各自的边界，最后给出一套"按场景选型"的决策框架。</p>
+<hr>
+<h2 id="核心概念-三家后厨的运作方式"><a href="#核心概念-三家后厨的运作方式" class="headerlink" title="核心概念：三家后厨的运作方式"></a>核心概念：三家后厨的运作方式</h2>
+<p>先打个比方。假设你开一家餐厅，状态就是"后厨当前的备料情况"：</p>
+<table>
+<thead>
+<tr>
+<th>框架</th>
+<th>类比</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Pinia</strong></td>
+<td>智能冰箱：谁打开过冰箱门，冰箱自己记得，食材一变就通知对应厨师</td>
+<td>响应式代理自动收集依赖，<code>computed</code> 自动重算</td>
+</tr><tr>
+<td><strong>Redux</strong></td>
+<td>中央厨房 + 出餐单：所有改动必须写一张标准化的出餐单（action），由指定厨师（reducer）按单操作，每次操作生成一份全新的后厨清单快照</td>
+<td>单向数据流 + 不可变更新 + 时间旅行</td>
+</tr><tr>
+<td><strong>Zustand</strong></td>
+<td>一个大冰柜 + 自助取餐：冰柜本身不关心谁看过什么，你告诉它"我关心哪一格"（selector），它只在该格变化时叫你</td>
+<td>外部 store + 手动订阅粒度控制</td>
+</tr></tbody></table>
+<p>技术定义上：</p>
+<ul>
+<li><strong>Pinia</strong>：Vue 官方状态库，基于 Vue 响应式系统（<code>reactive</code>/<code>ref</code>/<code>effect</code>），store 是 <code>reactive</code> 对象，读写即触发依赖追踪。</li>
+</ul>
+<ul>
+<li><strong>Redux</strong>：基于 Flux 的单向数据流，核心是 <code>(state, action) => nextState</code> 纯函数，配合 middleware 处理副作用。</li>
+</ul>
+<ul>
+<li><strong>Zustand</strong>：基于 <code>useSyncExternalStore</code> 的极简 store，内部是 <code>{ state, listeners }</code> 的闭包，通过 <code>setState</code> 做浅合并更新。</li>
+</ul>
+<hr>
+<h2 id="源码-原理深度分析"><a href="#源码-原理深度分析" class="headerlink" title="源码/原理深度分析"></a>源码/原理深度分析</h2>
+<h3 id="一-Pinia-响应式系统就是它的引擎"><a href="#一-Pinia-响应式系统就是它的引擎" class="headerlink" title="一、Pinia：响应式系统就是它的引擎"></a>一、Pinia：响应式系统就是它的引擎</h3>
+<p>Pinia 的源码（<code>packages/pinia/src/store.ts</code>）核心是 <code>createSetupStore</code> 和 <code>createOptionsStore</code>。关键在于：<strong>每个 store 就是一个 <code>reactive</code> 包裹的对象</strong>。</p>
+<figure class="highlight ts"><pre><code class="language-ts">// pinia/src/store.ts（简化，保留核心逻辑）
+function createSetupStore(id, setup, options) {
+  // 1. 内部的响应式状态容器
+  const store = reactive({}) as StoreGeneric
+
+  // 2. 用一个 effectScope 管理所有响应式副作用，便于 $dispose
+  const scope = effectScope(true)
+
+  // 3. setup 函数在 scope 中执行，返回的状态被 ref 化
+  const setupStore = scope.run(() =&gt; setup())!
+
+  // 4. 把 setup 返回的 ref 挂到 store 上
+  for (const key in setupStore) {
+    const prop = setupStore[key]
+    if (isRef(prop) || isReactive(prop)) {
+      // 关键：直接赋值，依赖 Vue 的 ref 自动解包
+      store[key] = prop
+    }
+  }
+
+  // 5. $patch 实现：批量更新
+  store.$patch = (partialState) =&gt; {
+    // 对函数形式直接调用，对对象形式做浅合并
+    // 内部通过 isRef / isReactive 判断递归合并
+    if (typeof partialState === &#x27;function&#x27;) {
+      partialState(store)
+    } else {
+      // 逐 key 赋值，触发响应式通知
+      for (const key in partialState) {
+        store[key] = partialState[key]
+      }
+    }
+  }
+
+  return store
+}</code></pre></figure>
+<p><strong>关键洞察</strong>：Pinia 的"魔法"来自 Vue 的 <code>reactive</code>。当你写：</p>
+<figure class="highlight ts"><pre><code class="language-ts">const count = ref(0)
+const double = computed(() =&gt; count.value * 2)</code></pre></figure>
+<p><code>computed</code> 内部会调用 <code>effect</code>，<code>effect</code> 在读取 <code>count.value</code> 时通过 <code>track</code> 把当前 effect 收集进 <code>count</code> 的 <code>dep</code> 集合。当 <code>count</code> 被赋值时，<code>trigger</code> 通知该 effect 重新执行。<strong>依赖收集是自动的、动态的、按读取路径精确追踪的</strong>。</p>
+<p>代价是什么？<strong>你无法静态分析依赖</strong>。<code>computed</code> 依赖哪几个 state，只有运行时才知道。这就是为什么 Pinia 的调试体验好（devtools 能显示每个 store 的变化），但"这个状态被谁触发变化"必须靠 devtools 时间线回溯。</p>
+<blockquote>
+<p><strong>一句话总结</strong>：Pinia 把"状态变更"变成了"响应式系统的一次触发"，依赖追踪是隐式的，追踪粒度是"读取过的路径"。</p>
+</blockquote>
+<h3 id="二-Redux-不可变契约-订阅通知"><a href="#二-Redux-不可变契约-订阅通知" class="headerlink" title="二、Redux：不可变契约 + 订阅通知"></a>二、Redux：不可变契约 + 订阅通知</h3>
+<p>Redux 的核心（<code>redux/src/createStore.ts</code>）非常短，因为它把大部分复杂度交给了 reducer 的约定：</p>
+<figure class="highlight ts"><pre><code class="language-ts">// redux/src/createStore.ts（简化）
+export function createStore(reducer, preloadedState) {
+  let currentState = preloadedState
+  let currentListeners = []
+  let nextListeners = currentListeners
+
+  function getState() {
+    return currentState
+  }
+
+  function subscribe(listener) {
+    nextListeners.push(listener)
+    return function unsubscribe() {
+      // 从 nextListeners 移除
+    }
+  }
+
+  function dispatch(action) {
+    // 1. 调用 reducer，得到全新 state
+    currentState = currentReducer(currentState, action)
+
+    // 2. 通知所有订阅者
+    const listeners = (currentListeners = nextListeners)
+    for (let i = 0; i &lt; listeners.length; i++) {
+      listeners[i]()
+    }
+
+    return action
+  }
+
+  return { dispatch, subscribe, getState }
+}</code></pre></figure>
+<p>注意两个关键点：</p>
+<ol>
+<li><strong><code>dispatch</code> 里没有任何依赖追踪</strong>，它只是"调用 reducer → 拿新 state → 通知所有订阅者"。</li>
+<li><strong><code>subscribe</code> 的粒度是"整个 store"</strong>，所有订阅者都会被通知，哪怕它只关心 <code>state.user.name</code>。这就是为什么 Redux 生态必须依赖 <code>react-redux</code> 的 <code>useSelector</code> 来做<strong>选择器级优化</strong>。</li>
+</ol>
+<p><code>react-redux</code> 的 <code>useSelector</code> 内部（<code>react-redux/src/hooks/useSelector.ts</code>）用了一个 <code>Subscription</code> 链表和 <code>useSyncExternalStore</code>，在每次 store 变化时执行 selector，用 <code>equalityFn</code>（默认 <code>===</code>）比较结果，只有结果变了才触发组件重渲染：</p>
+<figure class="highlight ts"><pre><code class="language-ts">// react-redux 简化逻辑
+const selectedState = useSelector(selector, equalityFn)
+// 内部：
+// 1. 订阅 store
+// 2. store 变化时重新执行 selector(store.getState())
+// 3. 用 equalityFn 比较新旧结果，不同才 setState</code></pre></figure>
+<p><strong>关键洞察</strong>：Redux 的"不可变"不是性能优化，而是<strong>正确性契约</strong>。因为 state 是快照，所以：</p>
+<ul>
+<li><code>===</code> 比较能准确判断"这个切片变没变"；</li>
+</ul>
+<ul>
+<li>时间旅行、状态回放、SSR 水合都变得简单；</li>
+</ul>
+<ul>
+<li>但代价是每次更新要<strong>创建新对象</strong>，深层更新需要手动展开（或用 Immer）。</li>
+</ul>
+<blockquote>
+<p><strong>一句话总结</strong>：Redux 把"变更"建模为"新快照"，订阅是粗粒度的，选择器优化是外挂的。</p>
+</blockquote>
+<h3 id="三-Zustand-外部-store-手动订阅粒度"><a href="#三-Zustand-外部-store-手动订阅粒度" class="headerlink" title="三、Zustand：外部 store + 手动订阅粒度"></a>三、Zustand：外部 store + 手动订阅粒度</h3>
+<p>Zustand 的核心（<code>zustand/src/vanilla.ts</code>）是一个闭包：</p>
+<figure class="highlight ts"><pre><code class="language-ts">// zustand/src/vanilla.ts（简化，保留核心）
+const createStoreImpl = (createState) =&gt; {
+  let state
+  const listeners = new Set()
+
+  const setState = (partial, replace) =&gt; {
+    // 1. 计算下一个 state
+    const nextState = typeof partial === &#x27;function&#x27; ? partial(state) : partial
+
+    // 2. 只有真的变了才更新（Object.is 比较）
+    if (!Object.is(nextState, state)) {
+      const previousState = state
+      // 3. 浅合并（除非 replace=true）
+      state = (replace ?? typeof nextState !== &#x27;object&#x27;)
+        ? nextState
+        : Object.assign({}, state, nextState)
+
+      // 4. 通知所有 listener
+      listeners.forEach((listener) =&gt; listener(state, previousState))
+    }
+  }
+
+  const getState = () =&gt; state
+
+  const subscribe = (listener) =&gt; {
+    listeners.add(listener)
+    return () =&gt; listeners.delete(listener)
+  }
+
+  const api = { setState, getState, subscribe }
+  state = createState(setState, getState, api)
+  return api
+}</code></pre></figure>
+<p>而 <code>zustand/react.ts</code> 里的 <code>useStore</code> 使用 React 18 的 <code>useSyncExternalStore</code>：</p>
+<figure class="highlight ts"><pre><code class="language-ts">// zustand/src/react.ts（简化）
+export function useStore(api, selector = api.getState) {
+  return useSyncExternalStore(
+    // subscribe：把组件的重渲染函数注册进 listeners
+    api.subscribe,
+    // getSnapshot：返回 selector 计算后的值
+    () =&gt; selector(api.getState()),
+    // getServerSnapshot（SSR）
+    () =&gt; selector(api.getInitialState?.() ?? api.getState())
+  )
+}</code></pre></figure>
+<p><strong>关键洞察</strong>：Zustand 的订阅粒度<strong>完全由 selector 决定</strong>。<code>useSyncExternalStore</code> 会在每次 store 变化时重跑 <code>getSnapshot</code>，如果 selector 返回的值与上次 <code>Object.is</code> 相等，React 就不会重渲染。所以 Zustand 的性能优化是"选择器驱动"的——你写 <code>useStore(s => s.a.b.c)</code>，它就只在 <code>c</code> 变化时触发。</p>
+<p>对比一下三者的"通知机制"：</p>
+<div class="mermaid">
+graph TD
+    A[状态变更 setState/dispatch] --> B{框架类型}
+    B -->|Pinia| C[Vue reactive trigger]
+    C --> C1[按读取路径精确通知 effect]
+    C1 --> C2[computed 自动重算]
+    C2 --> C3[组件 render effect 重跑]
+
+    B -->|Redux| D[dispatch 调用 reducer]
+    D --> D1[生成不可变新 state]
+    D1 --> D2[通知所有 store 订阅者]
+    D2 --> D3[useSelector 逐组件比较]
+    D3 --> D4[结果不等才重渲染]
+
+    B -->|Zustand| E[setState 浅合并]
+    E --> E1[通知所有 listener]
+    E1 --> E2[useSyncExternalStore 重跑 getSnapshot]
+    E2 --> E3[selector 结果 Object.is 比较]
+    E3 --> E4[不等才重渲染]
+</div>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<h3 id="示例-1-Pinia-带持久化与跨-store-依赖的购物车"><a href="#示例-1-Pinia-带持久化与跨-store-依赖的购物车" class="headerlink" title="示例 1：Pinia —— 带持久化与跨 store 依赖的购物车"></a>示例 1：Pinia —— 带持久化与跨 store 依赖的购物车</h3>
+<figure class="highlight ts"><pre><code class="language-ts">// stores/cart.ts
+import { defineStore } from &#x27;pinia&#x27;
+import { computed, ref, watch } from &#x27;vue&#x27;
+import { useUserStore } from &#x27;./user&#x27;
+
+// Pinia 的 setup 写法：完全使用 Vue 组合式 API 的心智模型
+export const useCartStore = defineStore(&#x27;cart&#x27;, () =&gt; {
+  // state：ref 即响应式
+  const items = ref&lt;Array&lt;{ id: string; name: string; price: number; qty: number }&gt;&gt;([])
+
+  // getter：computed 自动追踪 items
+  const total = computed(() =&gt;
+    items.value.reduce((sum, i) =&gt; sum + i.price * i.qty, 0)
+  )
+
+  // 关键：跨 store 依赖。userStore 变化会自动触发当前 store 的 effect
+  const userStore = useUserStore()
+  const discountedTotal = computed(() =&gt; {
+    // 注意：这里读取 userStore.isVip，Pinia 会自动建立依赖
+    return userStore.isVip ? total.value * 0.9 : total.value
+  })
+
+  // action：直接改 state，无需 reducer 契约
+  function addItem(item: { id: string; name: string; price: number }) {
+    const existing = items.value.find((i) =&gt; i.id === item.id)
+    if (existing) {
+      existing.qty += 1
+    } else {
+      items.value.push({ ...item, qty: 1 })
+    }
+  }
+
+  // $patch 批量更新：一次通知，避免多次 trigger
+  function applyCoupon(coupon: { id: string; discount: number }) {
+    // 函数形式：可以访问当前 store 做复杂逻辑
+    this.$patch((state) =&gt; {
+      state.items.forEach((i) =&gt; {
+        i.price = i.price * (1 - coupon.discount)
+      })
+    })
+  }
+
+  // 持久化：Pinia 没有内置，但 watch 就能实现
+  watch(
+    items,
+    (val) =&gt; localStorage.setItem(&#x27;cart&#x27;, JSON.stringify(val)),
+    { deep: true }
+  )
+
+  return { items, total, discountedTotal, addItem, applyCoupon }
+})</code></pre></figure>
+<p><strong>要点</strong>：</p>
+<ul>
+<li><code>computed</code> 的依赖是<strong>运行时自动收集</strong>的，<code>userStore.isVip</code> 被读取时就会 track。</li>
+</ul>
+<ul>
+<li><code>$patch</code> 函数形式内部会批量赋值，<strong>只触发一次通知</strong>，这在大量 item 更新时能显著减少组件重渲染。</li>
+</ul>
+<ul>
+<li>坑：<code>items.value.find(...)</code> 返回的是<strong>代理对象</strong>，直接 <code>existing.qty += 1</code> 会触发响应式更新——这是 Pinia 的便利，也是"隐式变更"的来源。</li>
+</ul>
+<h3 id="示例-2-Redux-Toolkit-带-Immer-的规范化状态与选择器"><a href="#示例-2-Redux-Toolkit-带-Immer-的规范化状态与选择器" class="headerlink" title="示例 2：Redux Toolkit —— 带 Immer 的规范化状态与选择器"></a>示例 2：Redux Toolkit —— 带 Immer 的规范化状态与选择器</h3>
+<figure class="highlight ts"><pre><code class="language-ts">// store/todosSlice.ts
+import { createSlice, createAsyncThunk, PayloadAction } from &#x27;@reduxjs/toolkit&#x27;
+import { createSelector } from &#x27;reselect&#x27;
+
+interface Todo { id: string; text: string; done: boolean; tags: string[] }
+
+interface TodosState {
+  entities: Record&lt;string, Todo&gt;
+  ids: string[]
+  filter: &#x27;all&#x27; | &#x27;done&#x27; | &#x27;undone&#x27;
+  loading: boolean
+}
+
+const initialState: TodosState = {
+  entities: {},
+  ids: [],
+  filter: &#x27;all&#x27;,
+  loading: false,
+}
+
+// 异步副作用：thunk 是 Redux 处理异步的标准方式
+export const fetchTodos = createAsyncThunk(&#x27;todos/fetch&#x27;, async () =&gt; {
+  const res = await fetch(&#x27;/api/todos&#x27;)
+  return (await res.json()) as Todo[]
+})
+
+const todosSlice = createSlice({
+  name: &#x27;todos&#x27;,
+  initialState,
+  reducers: {
+    // RTK 内置 Immer：可以&quot;直接改&quot;，底层生成不可变新 state
+    toggle(state, action: PayloadAction&lt;string&gt;) {
+      const todo = state.entities[action.payload]
+      if (todo) todo.done = !todo.done
+    },
+    setFilter(state, action: PayloadAction&lt;TodosState[&#x27;filter&#x27;]&gt;) {
+      state.filter = action.payload
+    },
+  },
+  extraReducers: (builder) =&gt; {
+    builder
+      .addCase(fetchTodos.pending, (state) =&gt; { state.loading = true })
+      .addCase(fetchTodos.fulfilled, (state, action) =&gt; {
+        state.loading = false
+        // 规范化：entities + ids 分离，避免深层嵌套
+        state.entities = Object.fromEntries(action.payload.map((t) =&gt; [t.id, t]))
+        state.ids = action.payload.map((t) =&gt; t.id)
+      })
+  },
+})
+
+export const { toggle, setFilter } = todosSlice.actions
+export default todosSlice.reducer
+
+// 选择器：reselect 做记忆化，避免每次组件重渲染都重新计算
+const selectEntities = (s: { todos: TodosState }) =&gt; s.todos.entities
+const selectIds = (s: { todos: TodosState }) =&gt; s.todos.ids
+const selectFilter = (s: { todos: TodosState }) =&gt; s.todos.filter
+
+export const selectVisibleTodos = createSelector(
+  [selectEntities, selectIds, selectFilter],
+  (entities, ids, filter) =&gt; {
+    const list = ids.map((id) =&gt; entities[id])
+    if (filter === &#x27;done&#x27;) return list.filter((t) =&gt; t.done)
+    if (filter === &#x27;undone&#x27;) return list.filter((t) =&gt; !t.done)
+    return list
+  }
+)</code></pre></figure>
+<p><strong>要点</strong>：</p>
+<ul>
+<li><code>createSlice</code> 用 Immer 把"直接改"翻译成不可变更新，<strong>保留了 Redux 的快照契约，但消除了手写展开的痛苦</strong>。</li>
+</ul>
+<ul>
+<li>规范化的 <code>entities + ids</code> 是 Redux 官方推荐的形状，避免深层嵌套导致选择器失效。</li>
+</ul>
+<ul>
+<li><code>createSelector</code> 的记忆化是<strong>性能关键</strong>：没有它，每次 store 变化都会重算过滤结果。</li>
+</ul>
+<h3 id="示例-3-Zustand-切片模式-选择器-中间件"><a href="#示例-3-Zustand-切片模式-选择器-中间件" class="headerlink" title="示例 3：Zustand —— 切片模式 + 选择器 + 中间件"></a>示例 3：Zustand —— 切片模式 + 选择器 + 中间件</h3>
+<figure class="highlight ts"><pre><code class="language-ts">// store/useAppStore.ts
+import { create } from &#x27;zustand&#x27;
+import { devtools, persist, subscribeWithSelector } from &#x27;zustand/middleware&#x27;
+import { immer } from &#x27;zustand/middleware/immer&#x27;
+
+// 切片模式：把 store 拆成多个 slice，避免单文件膨胀
+interface CartSlice {
+  items: Array&lt;{ id: string; price: number; qty: number }&gt;
+  addItem: (id: string, price: number) =&gt; void
+  total: () =&gt; number
+}
+
+interface UserSlice {
+  name: string
+  isVip: boolean
+  setVip: (v: boolean) =&gt; void
+}
+
+type AppStore = CartSlice &amp; UserSlice
+
+export const useAppStore = create&lt;AppStore&gt;()(
+  devtools(
+    persist(
+      subscribeWithSelector(
+        immer((set, get) =&gt; ({
+          // --- CartSlice ---
+          items: [],
+          addItem: (id, price) =&gt;
+            set((state) =&gt; {
+              // immer 中间件：直接改，底层生成新对象
+              const existing = state.items.find((i) =&gt; i.id === id)
+              if (existing) existing.qty += 1
+              else state.items.push({ id, price, qty: 1 })
+            }),
+          total: () =&gt; get().items.reduce((s, i) =&gt; s + i.price * i.qty, 0),
+
+          // --- UserSlice ---
+          name: &#x27;&#x27;,
+          isVip: false,
+          setVip: (v) =&gt; set({ isVip: v }),
+        }))
+      ),
+      {
+        name: &#x27;app-store&#x27;,
+        // 只持久化部分字段
+        partialize: (s) =&gt; ({ items: s.items, name: s.name }),
+      }
+    )
+  )
+)
+
+// 组件中使用：选择器决定订阅粒度
+function CartBadge() {
+  // 只关心 items 数组的引用变化，不关心 isVip
+  const count = useAppStore((s) =&gt; s.items.reduce((sum, i) =&gt; sum + i.qty, 0))
+  return &lt;span&gt;{count}&lt;/span&gt;
+}
+
+// 细粒度订阅：subscribeWithSelector 允许在组件外用选择器订阅
+useAppStore.subscribe(
+  (s) =&gt; s.isVip,
+  (isVip) =&gt; console.log(&#x27;VIP status changed:&#x27;, isVip)
+)</code></pre></figure>
+<p><strong>要点</strong>：</p>
+<ul>
+<li><code>immer</code> 中间件让 Zustand 也具备"不可变更新"能力，同时保留"直接改"的写法。</li>
+</ul>
+<ul>
+<li><code>subscribeWithSelector</code> 是<strong>关键性能工具</strong>：它让 <code>subscribe</code> 支持 selector，只有选中部分变化才触发回调。</li>
+</ul>
+<ul>
+<li>选择器返回<strong>基本类型或稳定引用</strong>是性能关键；返回新数组/新对象每次都会触发重渲染（需配合 <code>shallow</code> 比较）。</li>
+</ul>
+<hr>
+<h2 id="方案对比"><a href="#方案对比" class="headerlink" title="方案对比"></a>方案对比</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Pinia</th>
+<th>Redux (RTK)</th>
+<th>Zustand</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>心智模型</strong></td>
+<td>可变响应式对象</td>
+<td>不可变快照 + 纯函数</td>
+<td>可变外壳 + 选择器订阅</td>
+</tr><tr>
+<td><strong>依赖追踪</strong></td>
+<td>自动（Vue reactive）</td>
+<td>手动（selector + reselect）</td>
+<td>手动（selector + useSyncExternalStore）</td>
+</tr><tr>
+<td><strong>订阅粒度</strong></td>
+<td>读取路径级（自动）</td>
+<td>store 级（选择器优化外挂）</td>
+<td>selector 级（手动）</td>
+</tr><tr>
+<td><strong>样板代码</strong></td>
+<td>低</td>
+<td>中高（slice + selector）</td>
+<td>极低</td>
+</tr><tr>
+<td><strong>DevTools</strong></td>
+<td>Vue DevTools</td>
+<td>Redux DevTools（时间旅行）</td>
+<td>Redux DevTools（支持）</td>
+</tr><tr>
+<td><strong>异步处理</strong></td>
+<td>直接 async/await</td>
+<td>thunk / RTK Query / saga</td>
+<td>直接 async/await</td>
+</tr><tr>
+<td><strong>SSR 支持</strong></td>
+<td>良好</td>
+<td>成熟（Next.js 生态）</td>
+<td>良好</td>
+</tr><tr>
+<td><strong>TypeScript</strong></td>
+<td>好（需注意解构丢失响应性）</td>
+<td>极好（类型推导强）</td>
+<td>极好（泛型推导）</td>
+</tr><tr>
+<td><strong>学习曲线</strong></td>
+<td>低（Vue 开发者）</td>
+<td>中（概念多）</td>
+<td>低</td>
+</tr><tr>
+<td><strong>典型场景</strong></td>
+<td>Vue 中大型应用</td>
+<td>React 大型应用、需要审计/回放</td>
+<td>React 中小型、性能敏感</td>
+</tr></tbody></table>
+<h3 id="与-MobX-Jotai-Valtio-的简短对比"><a href="#与-MobX-Jotai-Valtio-的简短对比" class="headerlink" title="与 MobX / Jotai / Valtio 的简短对比"></a>与 MobX / Jotai / Valtio 的简短对比</h3>
+<ul>
+<li><strong>MobX</strong>：与 Pinia 同属"响应式自动追踪"流派，但更激进（可变对象 + 装饰器/<code>makeAutoObservable</code>）。Pinia 可以理解为"MobX 的 Vue 官方精简版"。</li>
+</ul>
+<ul>
+<li><strong>Jotai</strong>：原子化状态（atom），自底向上组合，订阅粒度天然细。适合"状态碎片化"场景，但跨 atom 派生需要手动组合。</li>
+</ul>
+<ul>
+<li><strong>Valtio</strong>：Proxy 响应式 + <code>useSnapshot</code>，与 Zustand 互补——它走的是"可变代理"路线，类似 Pinia 在 React 里的对应物。</li>
+</ul>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<h3 id="Pinia-的坑"><a href="#Pinia-的坑" class="headerlink" title="Pinia 的坑"></a>Pinia 的坑</h3>
+<ol>
+<li><strong>解构丢失响应性</strong>：<code>const { items } = useCartStore()</code> 解构后 <code>items</code> 是普通值，不再响应。必须用 <code>storeToRefs</code>：</li>
+</ol>
+<figure class="highlight ts"><pre><code class="language-ts">   const { items } = storeToRefs(useCartStore())</code></pre></figure>
+<ol>
+<li><strong><code>$patch</code> 函数形式的 <code>this</code> 陷阱</strong>：箭头函数内 <code>this</code> 不指向 store，需用普通函数或直接传 <code>state</code> 参数。</li>
+<li><strong>跨 store 循环依赖</strong>：A store 用 B，B 又用 A，会导致初始化死锁。解法：在 action 内部按需调用 <code>useXStore()</code>，而非在 setup 顶层调用。</li>
+<li><strong><code>computed</code> 依赖大对象</strong>：<code>computed(() => store.items.length)</code> 会追踪整个数组；如果只关心长度，用 <code>shallowRef</code> 或拆细。</li>
+</ol>
+<h3 id="Redux-的坑"><a href="#Redux-的坑" class="headerlink" title="Redux 的坑"></a>Redux 的坑</h3>
+<ol>
+<li><strong>选择器返回新对象导致无限重渲染</strong>：<code>useSelector(s => ({ a: s.a, b: s.b }))</code> 每次返回新对象，<code>===</code> 永远不等。用 <code>shallowEqual</code> 或 <code>createSelector</code>。</li>
+<li><strong>reducer 里做副作用</strong>：reducer 必须是纯函数，副作用放 thunk/中间件。RTK 的 Immer 会让"直接改"看起来像副作用，但底层仍是不可变。</li>
+<li><strong>规范化不彻底</strong>：嵌套超过两层的 state 会让选择器失效，务必用 <code>entities + ids</code>。</li>
+<li><strong>过度使用全局 store</strong>：表单临时状态、UI 局部状态不要塞进 Redux，用 <code>useState</code> 或 <code>useReducer</code>。</li>
+</ol>
+<h3 id="Zustand-的坑"><a href="#Zustand-的坑" class="headerlink" title="Zustand 的坑"></a>Zustand 的坑</h3>
+<ol>
+<li><strong>选择器返回新引用</strong>：<code>useStore(s => s.items.filter(...))</code> 每次新数组，触发重渲染。用 <code>useShallow</code> 或 <code>subscribeWithSelector</code> 配合记忆化。</li>
+<li><strong><code>set</code> 浅合并语义</strong>：<code>set({ user: { name: 'x' } })</code> 会<strong>替换整个 user 对象</strong>，而非合并。深层更新需展开或用 Immer 中间件。</li>
+<li><strong>闭包捕获旧 state</strong>：在 async action 中 <code>const { count } = get()</code> 后 <code>await</code>，回来时 <code>count</code> 可能已过期。用 <code>get()</code> 在需要时重新读取。</li>
+<li><strong><code>persist</code> 的 hydration 时序</strong>：SSR 时 <code>persist</code> 会在客户端异步水合，首屏可能闪烁。用 <code>skipHydration</code> + 手动 <code>rehydrate()</code>。</li>
+</ol>
+<h3 id="通用最佳实践"><a href="#通用最佳实践" class="headerlink" title="通用最佳实践"></a>通用最佳实践</h3>
+<ul>
+<li><strong>状态分层</strong>：UI 局部状态（<code>useState</code>）→ 页面级状态（<code>useReducer</code>/store slice）→ 全局状态（store）。不要把所有状态都放全局。</li>
+</ul>
+<ul>
+<li><strong>选择器是性能的生命线</strong>：无论哪个框架，都要确保"组件订阅的粒度 = 组件实际使用的数据"。</li>
+</ul>
+<ul>
+<li><strong>DevTools 是调试的第一工具</strong>：Pinia 用 Vue DevTools，Redux/Zustand 用 Redux DevTools，时间线回溯比 <code>console.log</code> 高效十倍。</li>
+</ul>
+<ul>
+<li><strong>类型安全</strong>：三者都支持 TS 泛型，但 Redux 的类型推导（RTK + <code>createSlice</code>）最成熟，Zustand 的 <code>create<T>()(...)</code> 柯里化写法要注意双括号。</li>
+</ul>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头的争吵，其实没有绝对赢家，只有<strong>匹配度</strong>：</p>
+<ul>
+<li><strong>Pinia</strong> 赢在"响应式魔法"：依赖自动追踪，代码量少，Vue 生态无缝。代价是隐式变更、调试靠时间线、解构陷阱。</li>
+</ul>
+<ul>
+<li><strong>Redux</strong> 赢在"契约"：不可变快照让时间旅行、SSR 水合、审计日志变得简单，类型推导最强。代价是样板代码和选择器优化负担。</li>
+</ul>
+<ul>
+<li><strong>Zustand</strong> 赢在"极简 + 可控"：40 行核心代码，选择器粒度完全由你掌控，性能天花板高。代价是"一切靠手动"，写错选择器就重渲染。</li>
+</ul>
+<p>延伸思考：<strong>状态管理的本质是"变更传播的建模"</strong>。Pinia 用响应式系统建模传播，Redux 用不可变快照 + 订阅建模传播，Zustand 用外部 store + 选择器建模传播。理解了这一点，你会发现它们与后端的事件溯源（Event Sourcing）、前端的信号（Signal）、甚至数据库的 MVCC 都是同一思想的变体——<strong>如何在"变更"与"观察者"之间建立正确、高效、可预测的契约</strong>。</p>
+<p>下次选型时，别问"哪个更流行"，问三个问题：<strong>我的状态变更传播是自动的还是显式的？我的调试需要时间旅行吗？我的订阅粒度需要多细？</strong> 答案会告诉你该用哪一个。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
