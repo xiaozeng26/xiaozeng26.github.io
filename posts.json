@@ -1,5 +1,23 @@
 [
  {
+  "title": "你以为加个 mutex 就安全了？Go 内存模型与 happens-before 的七层真相",
+  "url": "/2026/12/21/%E4%BD%A0%E4%BB%A5%E4%B8%BA%E5%8A%A0%E4%B8%AA%20mutex%20%E5%B0%B1%E5%AE%89%E5%85%A8%E4%BA%86%EF%BC%9FGo%20%E5%86%85%E5%AD%98%E6%A8%A1%E5%9E%8B%E4%B8%8E%20happens-before%20%E7%9A%84%E4%B8%83%E5%B1%82%E7%9C%9F%E7%9B%B8/",
+  "date": "2026-12-21",
+  "year": 2026,
+  "month": 12,
+  "day": 21,
+  "category": "golang",
+  "tags": [
+   "go",
+   "golang",
+   "concurrency",
+   "microservices",
+   "source-code"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=3449",
+  "excerpt": "引言 先说一个真实的生产事故。 某跨境电商的订单服务用 Go 写了一个无锁的「本地缓存 + 异步刷新」组件，逻辑很朴素：一个 goroutine 定期从 Redis 拉配置，写进一个 atomic.Pointer[Config]；业务 goroutine 读这个指针，读到就返回。压测时一切正常，上线后偶发"
+ },
+ {
   "title": "响应式魔法 vs 不可变契约：Pinia、Redux 与 Zustand 的架构取舍",
   "url": "/2026/12/20/%E5%93%8D%E5%BA%94%E5%BC%8F%E9%AD%94%E6%B3%95%20vs%20%E4%B8%8D%E5%8F%AF%E5%8F%98%E5%A5%91%E7%BA%A6%EF%BC%9APinia%E3%80%81Redux%20%E4%B8%8E%20Zustand%20%E7%9A%84%E6%9E%B6%E6%9E%84%E5%8F%96%E8%88%8D/",
   "date": "2026-12-20",
