@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地 | 小曾博客</title>
+  <meta name="description" content="当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地 引言 做过单库单表优化的同学大概都经历过这样的曲线：加索引、改 SQL、上缓存，QPS 从 500 提到 5000，然后撞墙了。再往上走，要么是单表数据量过亿导致 B+ 树层高膨胀、Buffer Pool 命中率暴跌，要么是单个 MySQL 实例的连接数和 IOPS 到顶。这时候\"分库分表\"就成了绕不开的话题。">
+  <meta name="keywords" content="java,jvm,Spring,concurrency,source-code">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地">
+  <meta name="twitter:description" content="当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地 引言 做过单库单表优化的同学大概都经历过这样的曲线：加索引、改 SQL、上缓存，QPS 从 500 提到 5000，然后撞墙了。再往上走，要么是单表数据量过亿导致 B+ 树层高膨胀、Buffer Pool 命中率暴跌，要么是单个 MySQL 实例的连接数和 IOPS 到顶。这时候\"分库分表\"就成了绕不开的话题。">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4874">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地 引言 做过单库单表优化的同学大概都经历过这样的曲线：加索引、改 SQL、上缓存，QPS 从 500 提到 5000，然后撞墙了。再往上走，要么是单表数据量过亿导致 B+ 树层高膨胀、Buffer Pool 命中率暴跌，要么是单个 MySQL 实例的连接数和 IOPS 到顶。这时候\"分库分表\"就成了绕不开的话题。">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4874">
+  <meta property="article:published_time" content="2026-12-22T04:34:59.000Z">
+  <meta property="article:modified_time" content="2026-12-22T04:34:59.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#当分库分表撞上读写分离-ShardingSphere-路由引擎的源码级拆解与生产级落地"><span class="toc-text">当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-先建立正确的-心智模型"><span class="toc-text">核心概念：先建立正确的"心智模型"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#类比-连锁餐厅的中央调度台"><span class="toc-text">类比：连锁餐厅的中央调度台</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#技术定义"><span class="toc-text">技术定义</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析-路由引擎的三级决策"><span class="toc-text">源码/原理深度分析：路由引擎的三级决策</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#路由结果的数据结构-RouteUnit"><span class="toc-text">路由结果的数据结构：RouteUnit</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#读写分离的介入点-DataSourceRouter"><span class="toc-text">读写分离的介入点：DataSourceRouter</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#改写引擎的细节-为什么-SQL-会-面目全非"><span class="toc-text">改写引擎的细节：为什么 SQL 会"面目全非"</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码-三个完整可运行示例"><span class="toc-text">实战代码：三个完整可运行示例</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例一-YAML-配置分库分表-读写分离-含数据源映射"><span class="toc-text">示例一：YAML 配置分库分表 + 读写分离（含数据源映射）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例二-编程式强制主库读-解决主从延迟下的强一致读"><span class="toc-text">示例二：编程式强制主库读（解决主从延迟下的强一致读）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例三-跨分片分页的正确姿势-归并内存控制"><span class="toc-text">示例三：跨分片分页的正确姿势 + 归并内存控制</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-ShardingSphere-vs-其他分库分表方案"><span class="toc-text">方案对比：ShardingSphere vs 其他分库分表方案</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-分片键选择-别只看-均匀分布"><span class="toc-text">1. 分片键选择：别只看"均匀分布"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-事务边界-跨库事务的三种处理"><span class="toc-text">2. 事务边界：跨库事务的三种处理</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-广播查询的熔断"><span class="toc-text">3. 广播查询的熔断</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#4-主从延迟的处理策略"><span class="toc-text">4. 主从延迟的处理策略</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#5-分页与归并的内存控制"><span class="toc-text">5. 分页与归并的内存控制</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#6-监控指标"><span class="toc-text">6. 监控指标</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4874)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-22"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-22</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-22"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-22</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">java</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="当分库分表撞上读写分离-ShardingSphere-路由引擎的源码级拆解与生产级落地"><a href="#当分库分表撞上读写分离-ShardingSphere-路由引擎的源码级拆解与生产级落地" class="headerlink" title="当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地"></a>当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>做过单库单表优化的同学大概都经历过这样的曲线：加索引、改 SQL、上缓存，QPS 从 500 提到 5000，然后撞墙了。再往上走，要么是单表数据量过亿导致 B+ 树层高膨胀、Buffer Pool 命中率暴跌，要么是单个 MySQL 实例的连接数和 IOPS 到顶。这时候"分库分表"就成了绕不开的话题。</p>
+<p>但真正落地时，问题远比"把表拆成 16 张"复杂。我在实际项目里见过几个典型翻车现场：</p>
+<ul>
+<li><strong>路由串了</strong>：配置了分库分表，又配了读写分离，结果写请求被打到了从库，主从延迟下读到旧数据，对账系统天天报警。</li>
+</ul>
+<ul>
+<li><strong>事务碎了</strong>：一个业务方法里两个 DAO 操作，跨了两个物理库，本地事务明明没报错，但其中一个回滚了，另一个提交了，数据一致性崩了。</li>
+</ul>
+<ul>
+<li><strong>SQL 不支持</strong>：上线前测试环境数据量小没暴露，生产上出现了 <code>SELECT ... GROUP BY ... ORDER BY ... LIMIT</code> 跨分片，结果内存里归并到 OOM。</li>
+</ul>
+<ul>
+<li><strong>广播风暴</strong>：一个不带分片键的查询被路由到全部 64 个分片，连接池瞬间打满。</li>
+</ul>
+<p>这些问题的根源，其实都在 ShardingSphere 的路由和改写引擎上。很多人把 ShardingSphere 当黑盒用，配完 YAML 就跑，出了事只能猜。这篇文章我们就把路由引擎拆开看，从源码层面搞清楚：<strong>一条 SQL 进来，ShardingSphere 到底是怎么决定"去哪几个库、哪几张表、走主还是走从"的</strong>，然后给出生产级的配置和避坑方案。</p>
+<hr>
+<h2 id="核心概念-先建立正确的-心智模型"><a href="#核心概念-先建立正确的-心智模型" class="headerlink" title="核心概念：先建立正确的"心智模型""></a>核心概念：先建立正确的"心智模型"</h2>
+<p>在讲源码之前，先用一个生活化的类比把 ShardingSphere 的核心抽象讲清楚。</p>
+<h3 id="类比-连锁餐厅的中央调度台"><a href="#类比-连锁餐厅的中央调度台" class="headerlink" title="类比：连锁餐厅的中央调度台"></a>类比：连锁餐厅的中央调度台</h3>
+<p>想象一家全国连锁餐厅，后厨（物理数据库）分布在多个城市（分库），每个后厨又有多口灶台（分表）。顾客下单时，前厅服务员（应用层）并不直接冲进后厨，而是先把订单交给<strong>中央调度台</strong>。调度台做四件事：</p>
+<ol>
+<li><strong>解析订单</strong>：看懂这份订单要什么菜、几份、有没有特殊要求（SQL 解析）。</li>
+<li><strong>决定去向</strong>：根据菜品和顾客位置，决定送到哪个城市、哪口灶台（路由）。</li>
+<li><strong>改写订单</strong>：比如原来写的是"来一份招牌菜"，但每个灶台的招牌菜编号不同，得改成具体编号（SQL 改写）。</li>
+<li><strong>汇总出餐</strong>：如果一份订单涉及多个灶台，调度台要把各灶台做好的菜拼成一份完整的餐（结果归并）。</li>
+</ol>
+<p>而"读写分离"在这套体系里相当于：<strong>每口灶台上方还挂了两口锅——一口主锅（主库）专做需要现炒的（写），一口保温锅（从库）专放已经煮好的（读）</strong>。调度台要额外判断：这份订单是"现炒"还是"取保温"，前者走主锅，后者走从锅。</p>
+<div class="mermaid">
+graph TD
+    Client[应用客户端] --> JDBC[ShardingSphere-JDBC]
+    JDBC --> Parser[SQL 解析引擎]
+    Parser --> Route[路由引擎]
+    Route --> Rule[分片规则 + 读写分离规则]
+    Rule --> Route
+    Route --> Rewrite[SQL 改写引擎]
+    Rewrite --> Exec[执行引擎]
+    Exec --> DB1[ds_0 主库]
+    Exec --> DB2[ds_0 从库]
+    Exec --> DB3[ds_1 主库]
+    Exec --> DB4[ds_1 从库]
+    DB1 --> Merge[结果归并引擎]
+    DB2 --> Merge
+    DB3 --> Merge
+    DB4 --> Merge
+    Merge --> Client
+</div>
+<h3 id="技术定义"><a href="#技术定义" class="headerlink" title="技术定义"></a>技术定义</h3>
+<p>ShardingSphere 的核心处理链路是：<strong>解析 → 路由 → 改写 → 执行 → 归并</strong>。其中路由是决定"数据去哪里"的枢纽，它依赖两类规则元数据：</p>
+<ul>
+<li><strong>ShardingRule（分片规则）</strong>：描述逻辑表到物理表的映射关系，包含分片键、分片算法、主键生成策略等。</li>
+</ul>
+<ul>
+<li><strong>ReadwriteSplittingRule（读写分离规则）</strong>：描述逻辑数据源到主从物理数据源的映射关系。</li>
+</ul>
+<p>关键点在于：<strong>这两个规则不是并列的，而是有优先级关系的</strong>。当一条 SQL 同时被分片规则和读写分离规则匹配时，ShardingSphere 的 RouteEngine 需要先做分片路由得到一个逻辑数据源集合，再对每个逻辑数据源应用读写分离选择主或从。这个"先分片、后读写"的串行决策链，就是很多配置坑的根源——后面源码部分会详细说。</p>
+<hr>
+<h2 id="源码-原理深度分析-路由引擎的三级决策"><a href="#源码-原理深度分析-路由引擎的三级决策" class="headerlink" title="源码/原理深度分析：路由引擎的三级决策"></a>源码/原理深度分析：路由引擎的三级决策</h2>
+<p>ShardingSphere 的路由引擎（5.x 版本）核心类是 <code>ShardingRouteEngineFactory</code>，它根据 SQL 类型和规则状态，构造不同的路由引擎。我们直接看决策逻辑（以 5.3.x 为例，做了精简和注释）：</p>
+<figure class="highlight java"><pre><code class="language-java">// org.apache.shardingsphere.sharding.route.engine.ShardingRouteEngineFactory
+public final class ShardingRouteEngineFactory {
+
+    public static ShardingRouteEngine newInstance(final ShardingRule shardingRule,
+                                                  final ConfigurationProperties props,
+                                                  final ShardingTableRoutingEngine tableRoutingEngine,
+                                                  final SQLStatementContext&lt;?&gt; sqlStatementContext,
+                                                  final List&lt;Object&gt; parameters) {
+
+        // 1. 表路由结果为空（未匹配任何分片规则），走&quot;无路由&quot;引擎，直接透传
+        if (tableRoutingEngine.isEmpty()) {
+            return new ShardingNoRoutingEngine();
+        }
+
+        // 2. 如果是全路由（比如不带分片键的 SELECT），走全路由引擎
+        if (ShardingRouteEngineFactory.isShardingRouting(sqlStatementContext)) {
+            return new ShardingTableBroadcastRoutingEngine(shardingRule, sqlStatementContext, tableRoutingEngine.getTables());
+        }
+
+        // 3. 根据 SQL 类型选择具体路由引擎
+        if (sqlStatementContext instanceof SelectStatementContext) {
+            return new ShardingSelectRouteEngine(shardingRule, tableRoutingEngine.getTables());
+        }
+        if (sqlStatementContext instanceof DMLStatementContext) {
+            return new ShardingDMLEngine(shardingRule, tableRoutingEngine.getTables());
+        }
+        // ... DDL、事务控制等其他分支
+        return new ShardingNoRoutingEngine();
+    }
+}</code></pre></figure>
+<p>这段代码揭示了第一个重要事实：<strong>路由引擎的选择是基于 SQL 类型和分片键命中情况的</strong>。注意第 2 步的 <code>isShardingRouting</code>，它判断的是"是否无法从 SQL 中提取出确定的分片值"，如果提取不到，就退化成广播路由。</p>
+<h3 id="路由结果的数据结构-RouteUnit"><a href="#路由结果的数据结构-RouteUnit" class="headerlink" title="路由结果的数据结构：RouteUnit"></a>路由结果的数据结构：RouteUnit</h3>
+<p>路由的最终产物是一组 <code>RouteUnit</code>，每个 <code>RouteUnit</code> 表示"一个逻辑数据源 + 一条真实 SQL"的组合。我们看它的结构：</p>
+<figure class="highlight java"><pre><code class="language-java">// org.apache.shardingsphere.sharding.route.engine.unit.ShardingRouteUnit
+public final class ShardingRouteUnit implements RouteUnit {
+
+    private final String dataSourceName;      // 逻辑数据源名，如 ds_0
+    private final RouteMapper sqlUnit;        // 逻辑表 -&gt; 真实表 的映射
+    private final String logicSql;            // 原始逻辑 SQL
+}</code></pre></figure>
+<p><code>RouteMapper</code> 里存的是 <code>logicTableName -> actualTableName</code> 的映射。比如逻辑表 <code>t_order</code> 分 16 张表，路由到 <code>t_order_0032</code> 时，<code>RouteMapper</code> 就是 <code>{"t_order": "t_order_0032"}</code>。<strong>这个映射关系直接喂给改写引擎</strong>，改写引擎据此把 SQL 里的 <code>t_order</code> 替换成 <code>t_order_0032</code>。</p>
+<h3 id="读写分离的介入点-DataSourceRouter"><a href="#读写分离的介入点-DataSourceRouter" class="headerlink" title="读写分离的介入点：DataSourceRouter"></a>读写分离的介入点：DataSourceRouter</h3>
+<p>分片路由完成后，得到的 <code>RouteUnit</code> 里 <code>dataSourceName</code> 是<strong>逻辑数据源名</strong>（如 <code>ds_0</code>）。接下来，读写分离规则要把这个逻辑名解析成真实的主/从数据源。这个解析发生在 <code>DataSourceRouter</code>：</p>
+<figure class="highlight java"><pre><code class="language-java">// 简化后的逻辑
+public final class DataSourceRouter {
+
+    public String route(final String logicDataSourceName, final SQLStatementContext&lt;?&gt; sqlStatementContext) {
+        // 1. 获取该逻辑数据源对应的读写分离配置
+        ReadwriteSplittingRule rule = readwriteSplittingRule.find(logicDataSourceName);
+
+        // 2. 判断这条 SQL 是读还是写
+        boolean isRead = isReadOperation(sqlStatementContext);
+        if (!isRead) {
+            return rule.getWriteDataSource();  // 写走主库
+        }
+
+        // 3. 读操作：如果开启了事务，或者强制走主库，则走主
+        if (isInTransaction() || rule.isForceWriteDataSource()) {
+            return rule.getWriteDataSource();
+        }
+
+        // 4. 否则按负载策略从从库列表选一个
+        return rule.getReadDataSource();
+    }
+}</code></pre></figure>
+<p>这段逻辑里藏着<strong>两个生产级大坑</strong>：</p>
+<p><strong>坑一：事务内读强制走主库。</strong> 注意第 3 步的 <code>isInTransaction()</code>。ShardingSphere 的默认行为是：<strong>只要当前线程处于事务中，所有读操作都走主库</strong>。这个设计是为了保证事务内的一致性（避免主从延迟导致的"读不到自己刚写的"），但它有两个副作用：</p>
+<ul>
+<li>事务里包了一堆只读查询，全部压到主库，主库压力没降下来。</li>
+</ul>
+<ul>
+<li>如果用 <code>@Transactional</code> 方法里做了分页查询，这些查询全走主。</li>
+</ul>
+<p><strong>坑二：读写分离规则与分片规则的解析顺序。</strong> 在 5.x 中，<code>ShardingRule</code> 和 <code>ReadwriteSplittingRule</code> 是分别从 <code>DataSource</code> 维度挂载的。如果一个逻辑数据源既配了分片又配了读写分离，<strong>分片路由先算出逻辑数据源名，然后读写分离路由再解析主从</strong>。这意味着：你的分片算法返回的数据源名，必须是读写分离规则里注册过的逻辑数据源名，否则会解析失败。这个配置约束在官方文档里写得很分散，是踩坑重灾区。</p>
+<h3 id="改写引擎的细节-为什么-SQL-会-面目全非"><a href="#改写引擎的细节-为什么-SQL-会-面目全非" class="headerlink" title="改写引擎的细节：为什么 SQL 会"面目全非""></a>改写引擎的细节：为什么 SQL 会"面目全非"</h3>
+<p>路由确定了物理表和物理数据源后，改写引擎负责把逻辑 SQL 改写成物理 SQL。核心是 <code>SQLRewriteEngine</code>，它做三件事：</p>
+<ol>
+<li><strong>表名改写</strong>：把 <code>t_order</code> 替换成 <code>t_order_0032</code>。</li>
+<li><strong>分页改写</strong>：如果分页查询跨多个分片，<code>LIMIT 0, 10</code> 可能被改写成 <code>LIMIT 0, 20</code>（每个分片多取一些，给归并引擎留余量）。</li>
+<li><strong>补列改写</strong>：如果 <code>SELECT id FROM t_order</code> 没有查分片键，但归并需要分片键做排序，改写引擎会自动补上分片键列。</li>
+</ol>
+<p>第 3 点特别值得注意：<strong>如果你的查询没带分片键，但又需要排序或分组，改写引擎会偷偷给你补列，然后归并引擎在内存里处理</strong>。这就是"跨分片排序 OOM"的直接原因。</p>
+<hr>
+<h2 id="实战代码-三个完整可运行示例"><a href="#实战代码-三个完整可运行示例" class="headerlink" title="实战代码：三个完整可运行示例"></a>实战代码：三个完整可运行示例</h2>
+<p>下面三个示例分别覆盖：<strong>基础分库分表 + 读写分离配置</strong>、<strong>强制主库读的编程式控制</strong>、<strong>跨分片分页的正确姿势</strong>。依赖统一为 <code>shardingsphere-jdbc-core 5.3.2</code> + MySQL 8 + Spring Boot 3.2。</p>
+<h3 id="示例一-YAML-配置分库分表-读写分离-含数据源映射"><a href="#示例一-YAML-配置分库分表-读写分离-含数据源映射" class="headerlink" title="示例一：YAML 配置分库分表 + 读写分离（含数据源映射）"></a>示例一：YAML 配置分库分表 + 读写分离（含数据源映射）</h3>
+<figure class="highlight yaml"><pre><code class="language-yaml"># application-sharding.yml
+spring:
+  shardingsphere:
+    # ---------- 数据源定义 ----------
+    datasource:
+      # 逻辑数据源：ds_0 和 ds_1，各自挂一主一从
+      # 注意：这里定义的 key 是&quot;物理数据源名&quot;，读写分离规则会引用它们
+      ds_0_master:
+        driver-class-name: com.mysql.cj.jdbc.Driver
+        url: jdbc:mysql://master-host-0:3306/order_db?useSSL=false
+        username: root
+        password: xxx
+      ds_0_slave_0:
+        driver-class-name: com.mysql.cj.jdbc.Driver
+        url: jdbc:mysql://slave-host-0:3306/order_db?useSSL=false
+        username: root
+        password: xxx
+      ds_1_master:
+        driver-class-name: com.mysql.cj.jdbc.Driver
+        url: jdbc:mysql://master-host-1:3306/order_db?useSSL=false
+        username: root
+        password: xxx
+      ds_1_slave_0:
+        driver-class-name: com.mysql.cj.jdbc.Driver
+        url: jdbc:mysql://slave-host-1:3306/order_db?useSSL=false
+        username: root
+        password: xxx
+
+    # ---------- 读写分离规则 ----------
+    # 关键：logical-datasource-name 是&quot;逻辑数据源名&quot;，
+    # 分片规则的 actual-data-nodes 里引用的就是这个逻辑名
+    rules:
+      readwrite-splitting:
+        data-sources:
+          ds_0:
+            type: Static
+            props:
+              write-data-source-name: ds_0_master
+              read-data-source-names: ds_0_slave_0
+              load-balancer-name: round_robin
+          ds_1:
+            type: Static
+            props:
+              write-data-source-name: ds_1_master
+              read-data-source-names: ds_1_slave_0
+              load-balancer-name: round_robin
+        load-balancers:
+          round_robin:
+            type: ROUND_ROBIN
+
+      # ---------- 分片规则 ----------
+      sharding:
+        tables:
+          t_order:
+            # 2 库 x 4 表 = 8 个物理表
+            # 注意这里用的是逻辑数据源名 ds_0/ds_1，不是物理名
+            actual-data-nodes: ds_${0..1}.t_order_${0..3}
+            database-strategy:
+              standard:
+                sharding-column: user_id
+                sharding-algorithm-name: db_inline
+            table-strategy:
+              standard:
+                sharding-column: order_id
+                sharding-algorithm-name: tbl_inline
+            key-generate-strategy:
+              column: order_id
+              key-generator-name: snowflake
+        sharding-algorithms:
+          db_inline:
+            type: INLINE
+            props:
+              algorithm-expression: ds_${user_id % 2}
+          tbl_inline:
+            type: INLINE
+            props:
+              algorithm-expression: t_order_${order_id % 4}
+        key-generators:
+          snowflake:
+            type: SNOWFLAKE
+            props:
+              worker-id: 1</code></pre></figure>
+<p><strong>这段配置里最容易错的点</strong>：<code>actual-data-nodes</code> 写的是 <code>ds_${0..1}</code>，这里的 <code>ds_0</code>/<code>ds_1</code> 是<strong>读写分离规则里定义的逻辑数据源名</strong>，而不是 <code>datasource</code> 节点下的物理数据源名。如果你写成 <code>ds_0_master</code>，路由会找不到读写分离规则，读写分离直接失效——所有请求打到主库，你还以为配好了。</p>
+<h3 id="示例二-编程式强制主库读-解决主从延迟下的强一致读"><a href="#示例二-编程式强制主库读-解决主从延迟下的强一致读" class="headerlink" title="示例二：编程式强制主库读（解决主从延迟下的强一致读）"></a>示例二：编程式强制主库读（解决主从延迟下的强一致读）</h3>
+<p>有些场景必须读主库：比如用户刚下单，立刻跳转订单详情页。<code>@Transactional</code> 里读走主库是默认行为，但如果不想开事务，可以用 ShardingSphere 的 <code>HintManager</code>：</p>
+<figure class="highlight java"><pre><code class="language-java">import org.apache.shardingsphere.infra.hint.HintManager;
+import org.springframework.stereotype.Service;
+
+@Service
+public class OrderQueryService {
+
+    private final OrderMapper orderMapper;
+
+    public OrderQueryService(OrderMapper orderMapper) {
+        this.orderMapper = orderMapper;
+    }
+
+    /**
+     * 强一致读：强制走主库。
+     * HintManager 基于 ThreadLocal，必须在 finally 里 close，
+     * 否则线程池复用时会把&quot;强制主库&quot;的标记带到下一个请求上。
+     */
+    public Order getOrderFromMaster(Long orderId) {
+        try (HintManager hintManager = HintManager.getInstance()) {
+            // 关键 API：强制写路由（即主库）
+            hintManager.setWriteRouteOnly();
+            return orderMapper.selectById(orderId);
+        }
+        // try-with-resources 自动 close，清理 ThreadLocal
+    }
+
+    /**
+     * 普通读：走从库（前提是不在事务中）。
+     */
+    public Order getOrderFromSlave(Long orderId) {
+        return orderMapper.selectById(orderId);
+    }
+}</code></pre></figure>
+<p><strong>为什么这个 API 叫 <code>setWriteRouteOnly</code> 而不是 <code>setMasterOnly</code>？</strong> 因为 ShardingSphere 的抽象是"写路由"，它屏蔽了底层是主库还是主从。这个命名在 5.x 里保持了向后兼容，但语义上就是"强制走写数据源"。<strong>务必用 try-with-resources</strong>，我见过太多因为忘了 close 导致线程池里后续请求全部走主库、主库被打挂的案例。</p>
+<h3 id="示例三-跨分片分页的正确姿势-归并内存控制"><a href="#示例三-跨分片分页的正确姿势-归并内存控制" class="headerlink" title="示例三：跨分片分页的正确姿势 + 归并内存控制"></a>示例三：跨分片分页的正确姿势 + 归并内存控制</h3>
+<p>跨分片分页是归并引擎压力最大的场景。假设 <code>t_order</code> 按 <code>order_id</code> 分 4 表，但查询条件是 <code>WHERE user_id = ? ORDER BY create_time DESC LIMIT 100000, 10</code>。由于 <code>create_time</code> 不是分片键，SQL 会被广播到 4 个分片，每个分片执行 <code>LIMIT 100000, 10</code> 改写后的 <code>LIMIT 100000, 40</code>（4 分片 × 10 条），然后归并引擎在内存里做全局排序取前 10 条。<strong>4 个分片各取 100040 条，内存里就是 40 万条记录参与排序</strong>——这就是 OOM 的来源。</p>
+<p>解决方案是<strong>用分片键做分页游标</strong>，把全局分页变成"每个分片内的分页 + 应用层归并"：</p>
+<figure class="highlight java"><pre><code class="language-java">@Service
+public class OrderPageService {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public OrderPageService(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    /**
+     * 正确姿势：用分片键 user_id 做路由，避免广播。
+     * 同一个 user_id 的所有订单都落在同一个库的同一张表里，
+     * 所以这里的分页是&quot;单分片内分页&quot;，归并引擎不需要跨分片排序。
+     */
+    public List&lt;Order&gt; pageByUser(Long userId, int offset, int limit) {
+        // user_id 是分库键，order_id 是分表键。
+        // 这里没有 order_id 条件，所以分表会广播到 4 张表。
+        // 但至少分库是确定的（ds_0 或 ds_1），只广播 4 个表，不广播 2 个库。
+        String sql = &quot;SELECT * FROM t_order WHERE user_id = ? &quot; +
+                     &quot;ORDER BY create_time DESC LIMIT ?, ?&quot;;
+        return jdbcTemplate.query(sql, new Object[]{userId, offset, limit},
+                (rs, rowNum) -&gt; mapRow(rs));
+    }
+
+    /**
+     * 更优姿势：如果业务允许，把分表键也带上，或者用&quot;二次查询&quot;游标法。
+     * 这里演示游标分页：客户端传上次最后一条的 create_time，避免深分页。
+     */
+    public List&lt;Order&gt; pageByUserCursor(Long userId, long lastCreateTime, int limit) {
+        String sql = &quot;SELECT * FROM t_order WHERE user_id = ? AND create_time &lt; ? &quot; +
+                     &quot;ORDER BY create_time DESC LIMIT ?&quot;;
+        return jdbcTemplate.query(sql, new Object[]{userId, lastCreateTime, limit},
+                (rs, rowNum) -&gt; mapRow(rs));
+    }
+
+    private Order mapRow(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Order(
+            rs.getLong(&quot;order_id&quot;),
+            rs.getLong(&quot;user_id&quot;),
+            rs.getTimestamp(&quot;create_time&quot;)
+        );
+    }
+}</code></pre></figure>
+<p><strong>核心原则</strong>：<strong>分页查询必须带上分片键</strong>，否则归并引擎的 <code>LIMIT</code> 改写会放大每个分片的取数条数（<code>分片数 × (offset + limit)</code>），深分页时内存直接爆。如果业务上确实需要"不带分片键的全局分页"，用 ES 或 ClickHouse 做查询侧，别硬扛。</p>
+<hr>
+<h2 id="方案对比-ShardingSphere-vs-其他分库分表方案"><a href="#方案对比-ShardingSphere-vs-其他分库分表方案" class="headerlink" title="方案对比：ShardingSphere vs 其他分库分表方案"></a>方案对比：ShardingSphere vs 其他分库分表方案</h2>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>接入方式</th>
+<th>路由能力</th>
+<th>读写分离</th>
+<th>运维成本</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>ShardingSphere-JDBC</strong></td>
+<td>客户端 jar，无代理</td>
+<td>强，支持复杂分片算法</td>
+<td>原生支持</td>
+<td>低（无额外组件）</td>
+<td>中小规模、追求低延迟</td>
+</tr><tr>
+<td><strong>ShardingSphere-Proxy</strong></td>
+<td>独立代理进程</td>
+<td>同上</td>
+<td>同上</td>
+<td>中（需部署代理）</td>
+<td>多语言栈、想对应用透明</td>
+</tr><tr>
+<td><strong>MyCat</strong></td>
+<td>独立代理</td>
+<td>中，配置复杂</td>
+<td>支持</td>
+<td>高（社区活跃度下降）</td>
+<td>老项目迁移</td>
+</tr><tr>
+<td><strong>Vitess</strong></td>
+<td>代理 + 编排</td>
+<td>强，云原生</td>
+<td>支持</td>
+<td>高（学习曲线陡）</td>
+<td>大规模 MySQL 集群</td>
+</tr><tr>
+<td><strong>应用层手动分片</strong></td>
+<td>代码硬编码</td>
+<td>完全可控</td>
+<td>自行实现</td>
+<td>高（重复造轮子）</td>
+<td>分片逻辑极特殊</td>
+</tr></tbody></table>
+<p><strong>选型建议</strong>：如果你的技术栈是 Java + Spring，<strong>ShardingSphere-JDBC 是首选</strong>，因为它没有网络跳数、延迟最低、与 Spring 事务集成好。Proxy 适合"多语言 + 想统一入口"的场景，但多一次网络转发，P99 会高 1-2ms。MyCat 不建议新项目用，社区维护力度明显弱于 ShardingSphere。Vitess 适合已经上了 Kubernetes、需要大规模自动化运维的团队。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<h3 id="1-分片键选择-别只看-均匀分布"><a href="#1-分片键选择-别只看-均匀分布" class="headerlink" title="1. 分片键选择：别只看"均匀分布""></a>1. 分片键选择：别只看"均匀分布"</h3>
+<p>分片键的核心考量是<strong>查询命中率</strong>，不是单纯的均匀。如果 90% 的查询都带 <code>user_id</code>，那 <code>user_id</code> 就是最佳分片键，哪怕数据分布略偏。反过来，如果你按 <code>order_id</code>（雪花 ID）分片，均匀度完美，但所有按用户查订单的 SQL 都会广播，等于白分。<strong>经验法则：分片键 = 最常出现在 WHERE 条件里的那个列</strong>。</p>
+<h3 id="2-事务边界-跨库事务的三种处理"><a href="#2-事务边界-跨库事务的三种处理" class="headerlink" title="2. 事务边界：跨库事务的三种处理"></a>2. 事务边界：跨库事务的三种处理</h3>
+<ul>
+<li><strong>单分片事务</strong>：ShardingSphere 支持本地事务，只要事务内所有操作都路由到同一个分片，没问题。</li>
+</ul>
+<ul>
+<li><strong>跨分片事务</strong>：需要 XA 或 Seata。ShardingSphere 5.x 支持 XA 事务，但<strong>性能损耗约 30%-50%</strong>，且需要 MySQL 开启 XA。建议能用"最终一致 + 补偿"就别用 XA。</li>
+</ul>
+<ul>
+<li><strong>事务内读走主库</strong>：这是默认行为，如果你的 <code>@Transactional</code> 方法里全是只读查询，考虑把只读查询挪到事务外，或者用 <code>@Transactional(propagation = SUPPORTS)</code>。</li>
+</ul>
+<h3 id="3-广播查询的熔断"><a href="#3-广播查询的熔断" class="headerlink" title="3. 广播查询的熔断"></a>3. 广播查询的熔断</h3>
+<p>不带分片键的查询会广播到所有分片。生产上建议加一个"广播查询告警"：在 ShardingSphere 的自定义 <code>RouteEngine</code> 或者应用层拦截器里统计，单次广播分片数超过阈值（比如 16）就告警。别等连接池打满才发现。</p>
+<h3 id="4-主从延迟的处理策略"><a href="#4-主从延迟的处理策略" class="headerlink" title="4. 主从延迟的处理策略"></a>4. 主从延迟的处理策略</h3>
+<ul>
+<li><strong>强一致读</strong>：<code>HintManager.setWriteRouteOnly()</code>，但只用在"写后立即读"的关键路径。</li>
+</ul>
+<ul>
+<li><strong>延迟容忍读</strong>：走从库，但业务上要能接受秒级延迟。</li>
+</ul>
+<ul>
+<li><strong>折中方案</strong>：给从库加一个"延迟监控"，如果 <code>Seconds_Behind_Master > 阈值</code>，动态把读流量切回主库（ShardingSphere 的 <code>ReadwriteSplittingRule</code> 支持动态修改，但需要自己写规则刷新逻辑）。</li>
+</ul>
+<h3 id="5-分页与归并的内存控制"><a href="#5-分页与归并的内存控制" class="headerlink" title="5. 分页与归并的内存控制"></a>5. 分页与归并的内存控制</h3>
+<ul>
+<li>分页必带分片键。</li>
+</ul>
+<ul>
+<li>跨分片 <code>ORDER BY</code> 尽量在应用层做，或者用 ES。</li>
+</ul>
+<ul>
+<li>归并引擎的 <code>ResultSet</code> 是流式的，但 <code>ORDER BY</code> 需要全量排序，内存占用 = <code>分片数 × (offset + limit) × 行大小</code>，要算清楚。</li>
+</ul>
+<h3 id="6-监控指标"><a href="#6-监控指标" class="headerlink" title="6. 监控指标"></a>6. 监控指标</h3>
+<p>至少监控这几个：<code>路由分片数</code>（单次 SQL 路由到的物理表数）、<code>广播查询次数</code>、<code>主库读流量占比</code>（如果 > 30% 说明读写分离没生效）、<code>归并耗时</code>。这些指标 ShardingSphere 的 <code>Metrics</code> 模块有暴露，接入 Prometheus 即可。</p>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头的问题：<strong>ShardingSphere 的路由本质是"解析 → 分片路由 → 读写分离路由"的三级决策</strong>，每一级的输入输出都有明确的边界，但三级之间的耦合点（逻辑数据源名、事务状态、分片键命中情况）正是配置坑的高发区。</p>
+<p>三个核心结论值得带走：</p>
+<ol>
+<li><strong>读写分离和分片是串行决策</strong>：分片先算出逻辑数据源名，读写分离再解析主从。配置时 <code>actual-data-nodes</code> 必须引用读写分离规则里的逻辑数据源名，否则读写分离静默失效。</li>
+<li><strong>事务内读强制走主库</strong>是默认行为，既是保障也是负担，要主动管理事务边界。</li>
+<li><strong>跨分片分页的 OOM 是归并引擎的 <code>LIMIT</code> 改写放大效应</strong>，根治办法是分页带分片键，或者用游标分页。</li>
+</ol>
+<p>延伸思考：ShardingSphere 5.x 正在向"可插拔架构"演进，路由引擎、改写引擎、归并引擎都做成了 SPI 扩展点。如果你的业务有特殊的路由需求（比如按时间冷热分离），可以自定义 <code>ShardingAlgorithm</code> 甚至整个 <code>RouteEngine</code>。但自定义之前，先想清楚：<strong>你是真的需要自定义路由，还是只是分片键选错了？</strong> 大多数时候，后者才是答案。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
