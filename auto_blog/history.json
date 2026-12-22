@@ -881,6 +881,13 @@
       "subtopic": "ShardingSphere 分库分表与读写分离实战",
       "date": "2026-12-21",
       "url": "/2026/12/22/当分库分表撞上读写分离：ShardingSphere 路由引擎的源码级拆解与生产级落地/"
+    },
+    {
+      "title": "当 FastAPI 遇上 gRPC：为什么你的 Python 微服务通信还在用 JSON 裸奔？",
+      "category": "python",
+      "subtopic": "gRPC + Python 构建高性能微服务通信",
+      "date": "2026-12-22",
+      "url": "/2026/12/23/当 FastAPI 遇上 gRPC：为什么你的 Python 微服务通信还在用 JSON 裸奔？/"
     }
   ],
   "used_subtopics": {
@@ -1069,6 +1076,7 @@
     "网络故障排查：抓包分析与 tcpdump 实战": "9265bedfad43a94b9ace9e96201115c3000dce651f148606e09e5d4635fdb911",
     "前端状态管理：Pinia、Redux 与 Zustand 对比": "c9ca1b97cd99bb27bc1d01e1b7224fd5cd2b363f1041085437c9fe55c0bd8ed6",
     "Go 内存模型与并发原语的 happens-before": "8f302131f25d8f50b5f05eebf75e59419f136eda30d154810a0d493f725b8203",
-    "ShardingSphere 分库分表与读写分离实战": "9c3802ad77eb810a00ef510cebb8720327464940cdbadd75aa72458bbbdb50dd"
+    "ShardingSphere 分库分表与读写分离实战": "9c3802ad77eb810a00ef510cebb8720327464940cdbadd75aa72458bbbdb50dd",
+    "gRPC + Python 构建高性能微服务通信": "cca6ede07b8540100a92d39bbce90f9ab02de055f96e48b14af00dbcbb3ac6a3"
   }
 }
