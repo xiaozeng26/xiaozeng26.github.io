@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界 | 小曾博客</title>
+  <meta name="description" content="别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界 引言 去年冬天，我们一个做支付清结算的系统出了一次很诡异的线上事故。 现象是：同一批交易数据，在 A 节点加密、B 节点解密时，99.7% 都正常，但有 0.3% 左右会在解密阶段直接抛 BadPaddingException。重试一次又好了。日志里看不出任何异常，密钥没变，算法没变，数据量也不大。 排查了两天，最后定位">
+  <meta name="keywords" content="security,web-security,cryptography,zero-trust,penetration-testing">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界">
+  <meta name="twitter:description" content="别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界 引言 去年冬天，我们一个做支付清结算的系统出了一次很诡异的线上事故。 现象是：同一批交易数据，在 A 节点加密、B 节点解密时，99.7% 都正常，但有 0.3% 左右会在解密阶段直接抛 BadPaddingException。重试一次又好了。日志里看不出任何异常，密钥没变，算法没变，数据量也不大。 排查了两天，最后定位">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8430">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界 引言 去年冬天，我们一个做支付清结算的系统出了一次很诡异的线上事故。 现象是：同一批交易数据，在 A 节点加密、B 节点解密时，99.7% 都正常，但有 0.3% 左右会在解密阶段直接抛 BadPaddingException。重试一次又好了。日志里看不出任何异常，密钥没变，算法没变，数据量也不大。 排查了两天，最后定位">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8430">
+  <meta property="article:published_time" content="2026-12-24T02:24:24.000Z">
+  <meta property="article:modified_time" content="2026-12-24T02:24:24.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别再把密码学当黑盒-从一次线上-解密失败-事故-拆解对称-非对称与哈希的边界"><span class="toc-text">别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-用-保险箱-把三条线讲清楚"><span class="toc-text">核心概念：用“保险箱”把三条线讲清楚</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析"><span class="toc-text">源码/原理深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#一-对称加密-AES-的三种模式与填充的陷阱"><span class="toc-text">一、对称加密：AES 的三种模式与填充的陷阱</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#二-非对称加密-RSA-的数学结构与-为什么它只加密小数据"><span class="toc-text">二、非对称加密：RSA 的数学结构与“为什么它只加密小数据”</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#三-哈希算法-抗碰撞性-长度扩展攻击与密码存储"><span class="toc-text">三、哈希算法：抗碰撞性、长度扩展攻击与密码存储</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-AES-GCM-认证加密-生产级-带密钥校验与-IV-管理"><span class="toc-text">示例 1：AES-GCM 认证加密（生产级，带密钥校验与 IV 管理）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-RSA-OAEP-AES-的-数字信封-混合加密"><span class="toc-text">示例 2：RSA-OAEP + AES 的“数字信封”混合加密</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-密码存储与-HMAC-校验-bcrypt-恒定时间比较"><span class="toc-text">示例 3：密码存储与 HMAC 校验（bcrypt + 恒定时间比较）</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-三条技术路线在真实架构中的位置"><span class="toc-text">方案对比：三条技术路线在真实架构中的位置</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8430)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-24"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-24</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-24"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-24</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">security</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别再把密码学当黑盒-从一次线上-解密失败-事故-拆解对称-非对称与哈希的边界"><a href="#别再把密码学当黑盒-从一次线上-解密失败-事故-拆解对称-非对称与哈希的边界" class="headerlink" title="别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界"></a>别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>去年冬天，我们一个做支付清结算的系统出了一次很诡异的线上事故。</p>
+<p>现象是：同一批交易数据，在 A 节点加密、B 节点解密时，99.7% 都正常，但有 0.3% 左右会在解密阶段直接抛 <code>BadPaddingException</code>。重试一次又好了。日志里看不出任何异常，密钥没变，算法没变，数据量也不大。</p>
+<p>排查了两天，最后定位到的原因是：加密端用的是 <code>Cipher.getInstance("AES/CBC/PKCS5Padding")</code>，而密钥是通过 <code>new SecretKeySpec(keyBytes, "AES")</code> 从一段 Base64 字符串直接构造的——问题出在某个上游服务的配置中心在灰度发布时，把密钥字符串尾部多带了一个换行符，导致部分节点拿到了 33 字节的“密钥”。<code>SecretKeySpec</code> 不会校验长度，AES 内部只取前 16/24/32 字节，于是不同节点实际使用的密钥并不一致，表现为“部分成功、部分失败”。</p>
+<p>这个事故本身不复杂，但它精准地戳中了绝大多数业务开发对密码学的认知盲区：<strong>我们习惯把 <code>Cipher</code>、<code>MessageDigest</code>、<code>Signature</code> 当成黑盒 API 调用，却对“密钥是怎么来的、填充是怎么做的、哈希能不能当加密用、签名和加密到底谁先谁后”这些决定系统安全性的边界条件一无所知。</strong></p>
+<p>密码学不是“调个库就完事”的领域。它有三条主线——<strong>对称加密、非对称加密、哈希算法</strong>——每一条都有明确的适用边界，用错地方轻则性能崩塌，重则直接被打穿。本文就从源码和协议层面，把这三条线的边界讲透，并给出可以直接落地的工程实践。</p>
+<hr>
+<h2 id="核心概念-用-保险箱-把三条线讲清楚"><a href="#核心概念-用-保险箱-把三条线讲清楚" class="headerlink" title="核心概念：用“保险箱”把三条线讲清楚"></a>核心概念：用“保险箱”把三条线讲清楚</h2>
+<p>先建立一个贯穿全文的生活化类比。</p>
+<p>把数据安全想象成<strong>寄送一份机密合同</strong>：</p>
+<ul>
+<li><strong>对称加密</strong>，就像你和收件人共用<strong>同一把钥匙</strong>的保险箱。你把合同锁进箱子寄出去，对方用同一把钥匙打开。优点是快、箱子便宜；缺点是——钥匙怎么送到对方手里？如果钥匙在快递途中被截获，整个保险箱形同虚设。</li>
+</ul>
+<ul>
+<li><strong>非对称加密</strong>，就像收件人有一对钥匙：<strong>公钥挂在门口任何人都能拿</strong>（用来锁箱子），<strong>私钥只有他自己有</strong>（用来开箱子）。你拿他的公钥锁好寄出，全世界只有他能开。缺点是锁箱子的机械结构极其复杂，锁一个大箱子要花很久——所以它只适合锁“钥匙”这种小东西，不适合锁整份合同。</li>
+</ul>
+<ul>
+<li><strong>哈希算法</strong>，就像给合同<strong>盖一个不可伪造的指纹章</strong>。它不负责保密（合同内容谁都能看），只负责证明“这份合同一个字都没被改过”。指纹章的特点是：同样的合同永远盖出同样的章，但拿章反推不出合同内容，且改一个字章就完全不同。</li>
+</ul>
+<p>技术上，这三者的正式定义是：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>对称加密</th>
+<th>非对称加密</th>
+<th>哈希算法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>密钥</td>
+<td>加解密同一密钥</td>
+<td>公钥加密/私钥解密（或反之签名）</td>
+<td>无密钥（或加盐/密钥化）</td>
+</tr><tr>
+<td>典型算法</td>
+<td>AES、ChaCha20、SM4</td>
+<td>RSA、ECC(ECDSA/ECDH)、SM2</td>
+<td>SHA-256、SHA-3、BLAKE3、SM3</td>
+</tr><tr>
+<td>核心目标</td>
+<td>机密性（Confidentiality）</td>
+<td>机密性 + 身份认证 + 密钥交换</td>
+<td>完整性（Integrity）+ 指纹</td>
+</tr><tr>
+<td>性能量级</td>
+<td>极高（GB/s 级）</td>
+<td>低（比对称慢 2~4 个数量级）</td>
+<td>极高</td>
+</tr><tr>
+<td>可逆性</td>
+<td>可逆</td>
+<td>可逆（但单向使用）</td>
+<td><strong>不可逆</strong></td>
+</tr></tbody></table>
+<p>记住一句话：<strong>对称管“快”，非对称管“钥匙怎么安全地送”，哈希管“数据有没有被动过”。</strong> 现实中的所有安全协议（TLS、SSH、JWT、数字信封）都是这三者的组合拳，而不是单打独斗。</p>
+<hr>
+<h2 id="源码-原理深度分析"><a href="#源码-原理深度分析" class="headerlink" title="源码/原理深度分析"></a>源码/原理深度分析</h2>
+<h3 id="一-对称加密-AES-的三种模式与填充的陷阱"><a href="#一-对称加密-AES-的三种模式与填充的陷阱" class="headerlink" title="一、对称加密：AES 的三种模式与填充的陷阱"></a>一、对称加密：AES 的三种模式与填充的陷阱</h3>
+<p>#### 1.1 分组密码的本质与填充</p>
+<p>AES 是<strong>分组密码</strong>，固定分组长度 128 bit（16 字节）。它本身只能加密 16 字节的数据块——就像一台只能处理标准尺寸集装箱的起重机。要加密任意长度的数据，就必须引入<strong>工作模式（Mode of Operation）</strong>和<strong>填充（Padding）</strong>。</p>
+<p>PKCS#7 填充规则非常朴素：如果最后一个块缺 <code>n</code> 字节，就补 <code>n</code> 个值为 <code>n</code> 的字节。如果数据正好是块长度的整数倍，就<strong>额外补一整块</strong>，每字节值为块长度（16）。这就是为什么解密时如果不填 <code>Padding</code> 或密钥不一致，会直接抛 <code>BadPaddingException</code>——因为去填充时校验的最后一个字节值不对。</p>
+<p>#### 1.2 从 OpenJDK 源码看 CBC 模式</p>
+<p>以 OpenJDK 的 <code>com.sun.crypto.provider.AESCipher</code> 和 <code>CipherCore</code> 为例（这是理解模式差异的最佳教材）。<code>CipherCore</code> 的加密主循环（简化后的逻辑）大致是：</p>
+<figure class="highlight java"><pre><code class="language-java">// 来源：OpenJDK sun/security/.../cipher/CipherCore.java（简化与注释）
+private byte[] encrypt(byte[] plain, int plainOffset, int plainLen,
+                       byte[] cipher, int cipherOffset) throws ShortBufferException {
+    // 1. 按块长度切分输入
+    int blockSize = cipher.getBlockSize(); // AES 为 16
+    int len = plainLen;
+    // 2. 若启用填充，先把尾部补齐到块整数倍
+    if (padding != null &amp;&amp; finalBuf == null) {
+        // padding.pad() 内部就是 PKCS5/PKCS7 规则
+        // 注意：Java 里叫 PKCS5Padding，但 AES 实际上走的是 PKCS7 语义
+        len = padding.pad(plain, plainOffset, plainLen);
+    }
+    // 3. 逐块处理，cipherCore 内部调用底层 block cipher
+    //    CBC 模式下：C_i = E(P_i XOR C_{i-1})，C_0 = IV
+    //    由 BlockCipher / ElectronicCodeBook / CipherBlockChaining 实现
+    for (int i = 0; i &lt; len; i += blockSize) {
+        // 关键：上一块的密文会被 XOR 进当前块
+        // 这就是 CBC 的“链式”特性，也是它无法并行加密的原因
+        blockCipher.encryptBlock(...);
+    }
+    return cipher;
+}</code></pre></figure>
+<p>这里有两个必须理解的要点：</p>
+<p><strong>要点一：CBC 是链式的。</strong> 每个密文块 <code>C_i</code> 依赖前一个 <code>C_i-1</code>，导致加密天然串行（解密可以并行）。更致命的是，CBC 在<strong>没有完整性校验</strong>的情况下是脆弱的重心：攻击者可以对密文块做翻转（bit-flipping），让解密出的明文出现可预测的变化——这就是著名的 <strong>Padding Oracle Attack</strong>（2010 年 ASP.NET 的漏洞、2013 年 Lucky13 等均属此类）。</p>
+<p><strong>要点二：<code>PKCS5Padding</code> 这个名字是个历史遗留的误导。</strong> PKCS#5 标准只定义 8 字节块（如 DES），而 AES 是 16 字节块，实际用的是 PKCS#7。Java 沿用 <code>PKCS5Padding</code> 这个名字，内部按块长度自适应。这一点在跨语言互通（比如 Java 加密、Go 解密）时经常导致踩坑，因为有些库对填充的校验严格程度不同。</p>
+<p>#### 1.3 为什么现代系统应该首选 GCM</p>
+<p>AES-GCM（Galois/Counter Mode）是<strong>认证加密（AEAD）</strong>模式，它在加密的同时生成一个 16 字节的认证标签（Tag）。解密时如果密文或 AAD（附加认证数据）被篡改，解密会直接失败，从根本上消灭了 Padding Oracle 这类攻击。它内部用 CTR 模式加密（可并行），再用 GHASH 计算认证标签。</p>
+<p>工程上的关键差异是：<strong>GCM 的 IV（Initialization Vector）绝对不能复用</strong>。同一个密钥 + 同一个 IV 加密两次，攻击者可以 XOR 两个密文直接得到两个明文的 XOR，进而恢复明文。这比 CBC 的 IV 复用严重得多。所以 GCM 的 IV 通常用 12 字节随机数 + 计数器，或者纯随机 12 字节（在密钥生命周期内碰撞概率可忽略）。</p>
+<h3 id="二-非对称加密-RSA-的数学结构与-为什么它只加密小数据"><a href="#二-非对称加密-RSA-的数学结构与-为什么它只加密小数据" class="headerlink" title="二、非对称加密：RSA 的数学结构与“为什么它只加密小数据”"></a>二、非对称加密：RSA 的数学结构与“为什么它只加密小数据”</h3>
+<p>RSA 的安全性建立在<strong>大整数分解难题</strong>上：<code>N = p * q</code>，已知 N 求 p、q 在计算上不可行。加密就是 <code>c = m^e mod N</code>，解密是 <code>m = c^d mod N</code>。</p>
+<p>关键约束是：<strong>明文 m 必须小于模数 N</strong>。一个 2048-bit 的 RSA 密钥，最多只能加密 2048-bit 的数据，扣除 OAEP 填充开销后实际只有约 190 字节。这就是为什么 RSA 永远只用来加密“对称密钥”或做签名，绝不能用来加密业务数据。</p>
+<p>签名则相反：用私钥对数据的哈希值做运算（<code>s = H(m)^d mod N</code>），公钥验证。它证明的是“<strong>持有私钥的人认可了这份数据</strong>”，即身份认证与不可否认性。</p>
+<p>ECC（椭圆曲线）是 RSA 的现代替代品：256-bit 的 ECC 密钥安全性约等于 3072-bit RSA，密钥更短、签名更快、私钥生成更高效。但注意一个反直觉的点：<strong>ECC 的验签通常比 RSA 慢</strong>（RSA 验签只需一次模幂且指数 e 很小，ECC 验签涉及双标量乘）。这在验签高频的场景（如网关鉴权）需要实测。</p>
+<h3 id="三-哈希算法-抗碰撞性-长度扩展攻击与密码存储"><a href="#三-哈希算法-抗碰撞性-长度扩展攻击与密码存储" class="headerlink" title="三、哈希算法：抗碰撞性、长度扩展攻击与密码存储"></a>三、哈希算法：抗碰撞性、长度扩展攻击与密码存储</h3>
+<p>哈希的三大性质：<strong>抗原像性</strong>（给定 h 难找 m）、<strong>抗第二原像性</strong>（给定 m1 难找 m2 使 H(m1)=H(m2)）、<strong>抗碰撞性</strong>（难找任意 m1≠m2 使 H(m1)=H(m2)）。</p>
+<p>MD5 和 SHA-1 的<strong>抗碰撞性已被攻破</strong>（MD5 可在秒级构造碰撞，SHA-1 的 SHAttered 攻击在 2017 年实现），但它们的抗原像性依然成立——这就是为什么“用 MD5 存密码”在历史上被诟病，但理论上“反查 MD5”仍需要穷举。真正的危险在于：<strong>密码存储根本不该用通用哈希</strong>。</p>
+<p>这里的关键是<strong>长度扩展攻击（Length Extension Attack）</strong>：像 SHA-256 这类 Merkle–Damgård 结构的哈希，如果用它来做 <code>H(secret || message)</code> 形式的 MAC，攻击者可以在不知道 secret 的情况下，基于 <code>H(secret || message)</code> 计算 <code>H(secret || message || padding || extra)</code>。这直接击穿了大量“用哈希做签名”的自研方案。正确做法是使用 <strong>HMAC</strong>（内部做两次带密钥的哈希），或者干脆用 SHA-3（海绵结构，天然免疫长度扩展）。</p>
+<p>密码存储则应该用<strong>慢哈希</strong>：bcrypt、scrypt、Argon2。它们的核心思想是“故意消耗大量计算/内存”，让离线暴力破解的成本高到不可接受。SHA-256 每秒能算几十亿次，而 bcrypt 一次就要几十毫秒——差了 8 个数量级。</p>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<h3 id="示例-1-AES-GCM-认证加密-生产级-带密钥校验与-IV-管理"><a href="#示例-1-AES-GCM-认证加密-生产级-带密钥校验与-IV-管理" class="headerlink" title="示例 1：AES-GCM 认证加密（生产级，带密钥校验与 IV 管理）"></a>示例 1：AES-GCM 认证加密（生产级，带密钥校验与 IV 管理）</h3>
+<figure class="highlight java"><pre><code class="language-java">import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.Base64;
+
+/**
+ * AES-256-GCM 认证加密工具。
+ * 设计要点：
+ * 1. 强制校验密钥长度，杜绝事故中“33 字节密钥被静默截断”的坑；
+ * 2. 每次加密生成全新随机 IV（12 字节），与密文一起存储；
+ * 3. 输出格式：Base64( IV(12B) || CipherText || Tag(16B) )，Tag 由 GCM 自动附加在密文尾部。
+ */
+public final class AesGcmUtil {
+
+    private static final String ALGORITHM = &quot;AES&quot;;
+    private static final String TRANSFORMATION = &quot;AES/GCM/NoPadding&quot;;
+    private static final int KEY_BITS = 256;
+    private static final int IV_BYTES = 12;      // GCM 推荐 96-bit IV
+    private static final int TAG_BITS = 128;     // 认证标签 128-bit
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private AesGcmUtil() {}
+
+    /** 生成 256-bit 随机密钥（生产环境应由 KMS 管理，不要硬编码） */
+    public static SecretKey generateKey() throws Exception {
+        KeyGenerator kg = KeyGenerator.getInstance(ALGORITHM);
+        kg.init(KEY_BITS, RANDOM);
+        return kg.generateKey();
+    }
+
+    /**
+     * 从原始字节构造密钥，严格校验长度。
+     * 事故教训：SecretKeySpec 不校验长度，AES 只取前 16/24/32 字节，
+     * 导致“配置里多一个换行符”这种脏数据被静默接受。
+     */
+    public static SecretKey keyFromBytes(byte[] rawKey) {
+        if (rawKey == null || (rawKey.length != 16 &amp;&amp; rawKey.length != 24 &amp;&amp; rawKey.length != 32)) {
+            throw new IllegalArgumentException(
+                    &quot;AES 密钥长度必须为 16/24/32 字节，实际为 &quot; + (rawKey == null ? &quot;null&quot; : rawKey.length));
+        }
+        return new SecretKeySpec(rawKey, ALGORITHM);
+    }
+
+    /** 加密，返回 Base64(IV || ciphertext || tag) */
+    public static String encrypt(SecretKey key, String plaintext) throws Exception {
+        byte[] iv = new byte[IV_BYTES];
+        RANDOM.nextBytes(iv);                          // 每次加密都用全新随机 IV，绝不复用
+
+        Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
+        byte[] cipherText = cipher.doFinal(plaintext.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // 拼接 IV + 密文（含 Tag）
+        byte[] out = new byte[iv.length + cipherText.length];
+        System.arraycopy(iv, 0, out, 0, iv.length);
+        System.arraycopy(cipherText, 0, out, iv.length, cipherText.length);
+        return Base64.getEncoder().encodeToString(out);
+    }
+
+    /** 解密。密文被篡改、密钥错误或 IV 错误都会抛 AEADBadTagException */
+    public static String decrypt(SecretKey key, String encoded) throws Exception {
+        byte[] all = Base64.getDecoder().decode(encoded);
+        if (all.length &lt; IV_BYTES + TAG_BITS / 8) {
+            throw new IllegalArgumentException(&quot;密文长度非法&quot;);
+        }
+        byte[] iv = Arrays.copyOfRange(all, 0, IV_BYTES);
+        byte[] cipherText = Arrays.copyOfRange(all, IV_BYTES, all.length);
+
+        Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
+        // 若密文或 Tag 被改动，这里会抛 javax.crypto.AEADBadTagException
+        byte[] plain = cipher.doFinal(cipherText);
+        return new String(plain, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    public static void main(String[] args) throws Exception {
+        SecretKey key = generateKey();
+        String secret = &quot;transfer_id=T20261223, amount=99999.00&quot;;
+        String enc = encrypt(key, secret);
+        System.out.println(&quot;密文: &quot; + enc);
+        System.out.println(&quot;明文: &quot; + decrypt(key, enc));
+
+        // 演示篡改检测：翻转密文任意一位
+        byte[] raw = Base64.getDecoder().decode(enc);
+        raw[raw.length - 1] ^= 0x01;
+        try {
+            decrypt(key, Base64.getEncoder().encodeToString(raw));
+            System.out.println(&quot;不应到达这里&quot;);
+        } catch (Exception e) {
+            System.out.println(&quot;篡改被检出: &quot; + e.getClass().getSimpleName());
+        }
+    }
+}</code></pre></figure>
+<h3 id="示例-2-RSA-OAEP-AES-的-数字信封-混合加密"><a href="#示例-2-RSA-OAEP-AES-的-数字信封-混合加密" class="headerlink" title="示例 2：RSA-OAEP + AES 的“数字信封”混合加密"></a>示例 2：RSA-OAEP + AES 的“数字信封”混合加密</h3>
+<p>这才是非对称加密在工程中的正确用法：非对称只加密对称密钥，对称加密负责数据本体。</p>
+<figure class="highlight java"><pre><code class="language-java">import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import java.security.*;
+import java.util.Base64;
+
+/**
+ * 数字信封：发送方用接收方的 RSA 公钥加密一个随机 AES 密钥，
+ * 再用该 AES 密钥加密数据。接收方先用 RSA 私钥解出 AES 密钥，再解密数据。
+ * 这是 TLS、PGP、KMS 信封加密的通用范式。
+ */
+public class EnvelopeEncryption {
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    /** 生成 RSA 2048 密钥对 */
+    public static KeyPair generateRsaKeyPair() throws Exception {
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance(&quot;RSA&quot;);
+        kpg.initialize(2048, RANDOM);
+        return kpg.generateKeyPair();
+    }
+
+    /** 发送方视角：用接收方公钥封装数据 */
+    public static String[] seal(PublicKey receiverPubKey, String plaintext) throws Exception {
+        // 1. 生成一次性 AES 密钥
+        KeyGenerator kg = KeyGenerator.getInstance(&quot;AES&quot;);
+        kg.init(256, RANDOM);
+        SecretKey aesKey = kg.generateKey();
+
+        // 2. 用 RSA-OAEP 加密 AES 密钥（OAEP 是抗选择密文攻击的填充，绝不能用 PKCS1Padding）
+        Cipher rsa = Cipher.getInstance(&quot;RSA/ECB/OAEPWithSHA-256AndMGF1Padding&quot;);
+        rsa.init(Cipher.ENCRYPT_MODE, receiverPubKey);
+        byte[] encryptedKey = rsa.doFinal(aesKey.getEncoded());
+
+        // 3. 用 AES-GCM 加密数据
+        byte[] iv = new byte[12];
+        RANDOM.nextBytes(iv);
+        Cipher aes = Cipher.getInstance(&quot;AES/GCM/NoPadding&quot;);
+        aes.init(Cipher.ENCRYPT_MODE, aesKey, new GCMParameterSpec(128, iv));
+        byte[] cipherText = aes.doFinal(plaintext.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        // 返回：Base64(encryptedKey), Base64(iv), Base64(cipherText)
+        Base64.Encoder b64 = Base64.getEncoder();
+        return new String[]{b64.encodeToString(encryptedKey), b64.encodeToString(iv), b64.encodeToString(cipherText)};
+    }
+
+    /** 接收方视角：用私钥解封 */
+    public static String open(PrivateKey receiverPrivKey, String[] envelope) throws Exception {
+        Base64.Decoder b64 = Base64.getDecoder();
+        byte[] encryptedKey = b64.decode(envelope[0]);
+        byte[] iv = b64.decode(envelope[1]);
+        byte[] cipherText = b64.decode(envelope[2]);
+
+        // 1. 解出 AES 密钥
+        Cipher rsa = Cipher.getInstance(&quot;RSA/ECB/OAEPWithSHA-256AndMGF1Padding&quot;);
+        rsa.init(Cipher.DECRYPT_MODE, receiverPrivKey);
+        byte[] aesKeyBytes = rsa.doFinal(encryptedKey);
+
+        // 2. 解密数据
+        Cipher aes = Cipher.getInstance(&quot;AES/GCM/NoPadding&quot;);
+        aes.init(Cipher.DECRYPT_MODE, new javax.crypto.spec.SecretKeySpec(aesKeyBytes, &quot;AES&quot;),
+                new GCMParameterSpec(128, iv));
+        return new String(aes.doFinal(cipherText), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    public static void main(String[] args) throws Exception {
+        KeyPair kp = generateRsaKeyPair();
+        String[] env = seal(kp.getPublic(), &quot;订单号=ORDER-20261223-001&quot;);
+        System.out.println(&quot;信封已生成，密文段长度: &quot; + env[2].length());
+        System.out.println(&quot;解封结果: &quot; + open(kp.getPrivate(), env));
+    }
+}</code></pre></figure>
+<h3 id="示例-3-密码存储与-HMAC-校验-bcrypt-恒定时间比较"><a href="#示例-3-密码存储与-HMAC-校验-bcrypt-恒定时间比较" class="headerlink" title="示例 3：密码存储与 HMAC 校验（bcrypt + 恒定时间比较）"></a>示例 3：密码存储与 HMAC 校验（bcrypt + 恒定时间比较）</h3>
+<figure class="highlight java"><pre><code class="language-java">import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Base64;
+
+/**
+ * 演示两个关键点：
+ * 1. 密码存储用 bcrypt（慢哈希），绝不用 SHA-256 直接哈希；
+ * 2. 校验签名/MAC 时必须用恒定时间比较，防止时序攻击。
+ */
+public class PasswordAndMacDemo {
+
+    /**
+     * 简化版 bcrypt 调用（实际项目请引入 org.mindrot:jbcrypt 或 Spring Security 的 BCryptPasswordEncoder）。
+     * 这里展示“盐 + 慢哈希”的本质：每个密码独立随机盐，cost 因子控制迭代轮数。
+     */
+    public static String hashPassword(String rawPassword) {
+        // 用 bcrypt 库时：BCrypt.hashpw(rawPassword, BCrypt.gensalt(12))
+        // 此处用 PBKDF2 作为 JDK 内置等价演示（成本参数 210000 轮，符合 OWASP 建议）
+        try {
+            byte[] salt = new byte[16];
+            new SecureRandom().nextBytes(salt);
+            javax.crypto.SecretKeyFactory skf =
+                    javax.crypto.SecretKeyFactory.getInstance(&quot;PBKDF2WithHmacSHA256&quot;);
+            javax.crypto.spec.PBEKeySpec spec =
+                    new javax.crypto.spec.PBEKeySpec(rawPassword.toCharArray(), salt, 210_000, 256);
+            byte[] derived = skf.generateSecret(spec).getEncoded();
+            // 存储格式：Base64(salt) + &quot;$&quot; + Base64(derived)
+            return Base64.getEncoder().encodeToString(salt) + &quot;$&quot; + Base64.getEncoder().encodeToString(derived);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /** 校验密码：用恒定时间比较，避免攻击者通过响应耗时逐字节猜哈希 */
+    public static boolean verifyPassword(String rawPassword, String stored) {
+        String[] parts = stored.split(&quot;\\$&quot;);
+        byte[] salt = Base64.getDecoder().decode(parts[0]);
+        byte[] expected = Base64.getDecoder().decode(parts[1]);
+        try {
+            javax.crypto.SecretKeyFactory skf =
+                    javax.crypto.SecretKeyFactory.getInstance(&quot;PBKDF2WithHmacSHA256&quot;);
+            javax.crypto.spec.PBEKeySpec spec =
+                    new javax.crypto.spec.PBEKeySpec(rawPassword.toCharArray(), salt, 210_000, 256);
+            byte[] actual = skf.generateSecret(spec).getEncoded();
+            return MessageDigest.isEqual(actual, expected); // 恒定时间比较
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** HMAC-SHA256：用于 webhook 签名、API 请求防篡改，避免长度扩展攻击 */
+    public static String hmacSha256(String secret, String message) throws Exception {
+        Mac mac = Mac.getInstance(&quot;HmacSHA256&quot;);
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), &quot;HmacSHA256&quot;));
+        return Base64.getEncoder().encodeToString(mac.doFinal(message.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    public static void main(String[] args) throws Exception {
+        String stored = hashPassword(&quot;MyS3cret!Pass&quot;);
+        System.out.println(&quot;存储串: &quot; + stored);
+        System.out.println(&quot;正确密码校验: &quot; + verifyPassword(&quot;MyS3cret!Pass&quot;, stored));
+        System.out.println(&quot;错误密码校验: &quot; + verifyPassword(&quot;wrong&quot;, stored));
+
+        String sig = hmacSha256(&quot;webhook-secret&quot;, &quot;event=pay_success&amp;id=123&quot;);
+        System.out.println(&quot;HMAC 签名: &quot; + sig);
+    }
+}</code></pre></figure>
+<hr>
+<h2 id="方案对比-三条技术路线在真实架构中的位置"><a href="#方案对比-三条技术路线在真实架构中的位置" class="headerlink" title="方案对比：三条技术路线在真实架构中的位置"></a>方案对比：三条技术路线在真实架构中的位置</h2>
+<p>一个典型的零信任网关架构，三条线是这样协同的：</p>
+<div class="mermaid">
+graph TD
+    A[客户端] -->|1. TLS 握手: ECDHE 交换密钥| B[网关]
+    B -->|2. 会话用 AES-GCM 加密传输| C[鉴权服务]
+    C -->|3. JWT 用 ECDSA 私钥签名| D[业务服务]
+    D -->|4. 验签: 公钥验证 JWT| C
+    D -->|5. 敏感字段: AES-GCM 落库| E[(数据库)]
+    E -->|6. 密码列: bcrypt/Argon2| E
+    B -->|7. 请求体完整性: HMAC-SHA256| C
+</div>
+<p>各方案选型对比：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>推荐方案</th>
+<th>不推荐方案及原因</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>传输层加密</td>
+<td>TLS 1.3（ECDHE + AES-GCM/ChaCha20）</td>
+<td>自研协议、TLS 1.0/1.1</td>
+</tr><tr>
+<td>数据落库加密</td>
+<td>AES-GCM + KMS 管理密钥</td>
+<td>AES-ECB（相同明文产生相同密文，泄露模式）、CBC 无 MAC</td>
+</tr><tr>
+<td>密钥交换</td>
+<td>ECDH（X25519）</td>
+<td>RSA 密钥传输（无前向保密，私钥泄露历史全解）</td>
+</tr><tr>
+<td>身份令牌</td>
+<td>JWT + ECDSA（ES256）或 EdDSA</td>
+<td>JWT + HS256 且密钥硬编码、无 <code>exp</code> 校验</td>
+</tr><tr>
+<td>密码存储</td>
+<td>Argon2id > bcrypt > PBKDF2</td>
+<td>SHA-256/MD5 直接哈希、加固定盐</td>
+</tr><tr>
+<td>数据完整性</td>
+<td>HMAC-SHA256 或 SHA-3</td>
+<td><code>SHA256(secret + data)</code>（长度扩展攻击）</td>
+</tr><tr>
+<td>签名算法</td>
+<td>Ed25519 / ECDSA P-256</td>
+<td>RSA-PKCS1v1.5（需 OAEP/PSS 替代）</td>
+</tr></tbody></table>
+<p>一个值得单独说的对比：<strong>为什么 TLS 1.3 放弃了 RSA 密钥传输，全面转向 ECDHE？</strong> 因为 RSA 密钥传输没有<strong>前向保密（Forward Secrecy）</strong>——一旦服务器私钥泄露，攻击者可以解密历史上抓包的所有流量。而 ECDHE 每次握手生成临时密钥，即使长期私钥泄露，历史会话也解不开。这是“非对称只负责协商、对称负责传输”这一原则的极致体现。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<p>按“坑”的严重程度排序，这些都是我在生产环境真实踩过或见过的事故：</p>
+<p><strong>坑 1：密钥不做长度校验，静默截断。</strong> 如引言所述，<code>SecretKeySpec</code> 不校验长度。所有从配置/环境变量读取的密钥，必须显式校验字节长度，并优先使用原始二进制（Base64 解码后）而非字符串。</p>
+<p><strong>坑 2：GCM/CBC 复用 IV。</strong> 这是灾难级问题。IV 必须是每次加密都不同的随机值（或严格递增计数器），且随密文一起存储。绝不能用固定 IV 或“时间戳截断”这类可预测来源。</p>
+<p><strong>坑 3：用 ECB 模式。</strong> ECB 对相同明文块产生相同密文块，加密一张图片能直接看出轮廓。任何情况下都不要用 <code>AES/ECB</code>。</p>
+<p><strong>坑 4：密码用通用哈希。</strong> 不要用 SHA-256、MD5，也不要用“SHA-256 + 固定盐”。必须用 bcrypt/scrypt/Argon2 这类慢哈希，且成本参数要随硬件升级定期调高。</p>
+<p><strong>坑 5：用哈希当 MAC。</strong> <code>SHA256(secret || data)</code> 存在长度扩展攻击。必须用 HMAC，或者更现代的 SHA-3/BLAKE3。</p>
+<p><strong>坑 6：签名验证用普通字符串比较。</strong> <code>if (expected.equals(actual))</code> 存在时序攻击风险，必须用 <code>MessageDigest.isEqual</code>（Java）或 <code>hmac.compare_digest</code>（Python）这类恒定时间比较。</p>
+<p><strong>坑 7：RSA 用 PKCS1Padding 加密。</strong> PKCS#1 v1.5 填充存在 Bleichenbacher 类选择密文攻击，加密必须用 OAEP，签名必须用 PSS。</p>
+<p><strong>坑 8：随机数用 <code>java.util.Random</code> 或 <code>Math.random()</code>。</strong> 这些是伪随机数，可被预测。密码学场景必须用 <code>SecureRandom</code>，且不要设置固定种子。</p>
+<p><strong>坑 9：JWT 不校验 <code>alg</code> 字段。</strong> 经典漏洞：攻击者把 <code>alg</code> 改成 <code>none</code> 或把 RS256 改成 HS256（用公钥当 HMAC 密钥），服务端不做算法白名单校验就会被伪造令牌。验收时必须显式指定允许的算法列表。</p>
+<p><strong>坑 10：密钥硬编码进代码仓库。</strong> 密钥必须来自 KMS/密钥管理服务或至少是环境变量，并且要支持轮换（key rotation）。轮换设计上要用“密钥版本号 + 多密钥并存”的方案，而不是“停服换密钥”。</p>
+<p>一个补充的架构原则：<strong>密钥分层</strong>。主密钥（KMS 托管，永不离开 KMS）加密数据密钥（DEK），DEK 加密业务数据。这样轮换 DEK 不需要重加密全部历史数据，只需要用主密钥重新封装 DEK 即可——这就是 AWS KMS 信封加密的核心思想。</p>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头那次事故。它的技术根因是“密钥被静默截断”，但真正的根因是我们把密码学当成了黑盒：不校验输入、不理解算法对输入的隐含约束、不区分“加密”“签名”“哈希”各自的职责边界。</p>
+<p>三条核心结论，值得贴在工位上：</p>
+<ol>
+<li><strong>对称加密管性能，非对称加密管信任，哈希管完整性。</strong> 任何试图用其中一种替代另一种的做法（RSA 加密大文件、SHA256 存密码、哈希做 MAC）都是错的。</li>
+<li><strong>现代对称加密默认选 AES-GCM 或 ChaCha20-Poly1305，永远不要裸用 CBC/ECB。</strong> 认证加密（AEAD）把机密性和完整性打包解决，是过去十年密码工程最重要的默认值演进。</li>
+<li><strong>密钥管理比算法选择更重要。</strong> 算法是公开的、标准的，真正的安全性来自：密钥怎么生成、怎么分发、怎么轮换、怎么校验长度、怎么防止泄露。把 <code>AES-256</code> 写进文档很容易，把密钥生命周期管好才是架构师的本职工作。</li>
+</ol>
+<p>延伸思考：随着后量子密码（PQC）标准化推进（NIST 已选定 ML-KEM/Kyber、ML-DSA/Dilithium 等），未来 5~10 年非对称算法的选型会迎来一次大迁移。但请放心——<strong>对称加密和哈希受到的冲击小得多</strong>（Grover 算法只把 AES-256 的有效强度降到约 128 bit，仍然安全）。这意味着今天你在 AES-GCM 和 HMAC 上积累的工程实践，长期来看依然有效；而 RSA/ECC 的密钥交换与签名层，则需要提前在架构上预留算法可替换的抽象层。这，才是把密码学从黑盒变成透明盒的真正价值。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
