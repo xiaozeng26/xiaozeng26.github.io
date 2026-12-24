@@ -895,6 +895,13 @@
       "subtopic": "密码学基础：对称加密、非对称加密与哈希算法",
       "date": "2026-12-23",
       "url": "/2026/12/24/别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界/"
+    },
+    {
+      "title": "当裁判自己也会犯错：大模型评估的工程化落地与 LLM-as-Judge 深水区",
+      "category": "ai-ml",
+      "subtopic": "大模型评估：从基准测试到 LLM-as-Judge",
+      "date": "2026-12-24",
+      "url": "/2026/12/25/当裁判自己也会犯错：大模型评估的工程化落地与 LLM-as-Judge 深水区/"
     }
   ],
   "used_subtopics": {
@@ -1085,6 +1092,7 @@
     "Go 内存模型与并发原语的 happens-before": "8f302131f25d8f50b5f05eebf75e59419f136eda30d154810a0d493f725b8203",
     "ShardingSphere 分库分表与读写分离实战": "9c3802ad77eb810a00ef510cebb8720327464940cdbadd75aa72458bbbdb50dd",
     "gRPC + Python 构建高性能微服务通信": "cca6ede07b8540100a92d39bbce90f9ab02de055f96e48b14af00dbcbb3ac6a3",
-    "密码学基础：对称加密、非对称加密与哈希算法": "139d426371fed8c72e7f5c0383c0743af976a4e279482d13364df072b0435928"
+    "密码学基础：对称加密、非对称加密与哈希算法": "139d426371fed8c72e7f5c0383c0743af976a4e279482d13364df072b0435928",
+    "大模型评估：从基准测试到 LLM-as-Judge": "1aa2d8c90a3c55b675b9aaf37aad605fed08e7ef19f0ab0fa917ad18d212165c"
   }
 }

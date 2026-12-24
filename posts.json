@@ -1,5 +1,25 @@
 [
  {
+  "title": "当裁判自己也会犯错：大模型评估的工程化落地与 LLM-as-Judge 深水区",
+  "url": "/2026/12/25/%E5%BD%93%E8%A3%81%E5%88%A4%E8%87%AA%E5%B7%B1%E4%B9%9F%E4%BC%9A%E7%8A%AF%E9%94%99%EF%BC%9A%E5%A4%A7%E6%A8%A1%E5%9E%8B%E8%AF%84%E4%BC%B0%E7%9A%84%E5%B7%A5%E7%A8%8B%E5%8C%96%E8%90%BD%E5%9C%B0%E4%B8%8E%20LLM-as-Judge%20%E6%B7%B1%E6%B0%B4%E5%8C%BA/",
+  "date": "2026-12-25",
+  "year": 2026,
+  "month": 12,
+  "day": 25,
+  "category": "ai-ml",
+  "tags": [
+   "ai",
+   "machine-learning",
+   "deep-learning",
+   "llm",
+   "langchain",
+   "langgraph",
+   "rag"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=283",
+  "excerpt": "引言 去年双十一前夜，我们的客服 RAG 系统上线了新版 Prompt。离线测试集上的准确率从 82% 涨到了 87%，团队一片欢呼。上线第三天，客诉工单里出现了大量\\"
+ },
+ {
   "title": "别再把密码学当黑盒：从一次线上“解密失败”事故，拆解对称、非对称与哈希的边界",
   "url": "/2026/12/24/%E5%88%AB%E5%86%8D%E6%8A%8A%E5%AF%86%E7%A0%81%E5%AD%A6%E5%BD%93%E9%BB%91%E7%9B%92%EF%BC%9A%E4%BB%8E%E4%B8%80%E6%AC%A1%E7%BA%BF%E4%B8%8A%E2%80%9C%E8%A7%A3%E5%AF%86%E5%A4%B1%E8%B4%A5%E2%80%9D%E4%BA%8B%E6%95%85%EF%BC%8C%E6%8B%86%E8%A7%A3%E5%AF%B9%E7%A7%B0%E3%80%81%E9%9D%9E%E5%AF%B9%E7%A7%B0%E4%B8%8E%E5%93%88%E5%B8%8C%E7%9A%84%E8%BE%B9%E7%95%8C/",
   "date": "2026-12-24",
