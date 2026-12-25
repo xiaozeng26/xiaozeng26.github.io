@@ -902,6 +902,13 @@
       "subtopic": "大模型评估：从基准测试到 LLM-as-Judge",
       "date": "2026-12-24",
       "url": "/2026/12/25/当裁判自己也会犯错：大模型评估的工程化落地与 LLM-as-Judge 深水区/"
+    },
+    {
+      "title": "从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型",
+      "category": "cloud-native",
+      "subtopic": "K8s 多集群管理：Karmada 与 Federation",
+      "date": "2026-12-25",
+      "url": "/2026/12/26/从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型/"
     }
   ],
   "used_subtopics": {
@@ -1093,6 +1100,7 @@
     "ShardingSphere 分库分表与读写分离实战": "9c3802ad77eb810a00ef510cebb8720327464940cdbadd75aa72458bbbdb50dd",
     "gRPC + Python 构建高性能微服务通信": "cca6ede07b8540100a92d39bbce90f9ab02de055f96e48b14af00dbcbb3ac6a3",
     "密码学基础：对称加密、非对称加密与哈希算法": "139d426371fed8c72e7f5c0383c0743af976a4e279482d13364df072b0435928",
-    "大模型评估：从基准测试到 LLM-as-Judge": "1aa2d8c90a3c55b675b9aaf37aad605fed08e7ef19f0ab0fa917ad18d212165c"
+    "大模型评估：从基准测试到 LLM-as-Judge": "1aa2d8c90a3c55b675b9aaf37aad605fed08e7ef19f0ab0fa917ad18d212165c",
+    "K8s 多集群管理：Karmada 与 Federation": "08461c181bc85864eceebfacf3ec9ef1d56a18fbc03637271edaa8de81c11b7e"
   }
 }

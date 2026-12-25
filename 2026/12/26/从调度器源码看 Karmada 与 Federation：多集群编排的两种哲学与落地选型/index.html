@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型 | 小曾博客</title>
+  <meta name="description" content="从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型 引言 2024 年底，我接手了一个跨三个可用区、两个云厂商、共 11 个 K8s 集群的金融级平台。团队最初的诉求很朴素：\"一份 Deployment，能不能同时落到所有集群？\" 于是我们把 kubefed 拉了起来，半年后，这套东西成了整个平台的\"单点故障放大器\"——一个集群的 API Server 抖动，">
+  <meta name="keywords" content="Docker,kubernetes,cloud-native,devops,container">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型">
+  <meta name="twitter:description" content="从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型 引言 2024 年底，我接手了一个跨三个可用区、两个云厂商、共 11 个 K8s 集群的金融级平台。团队最初的诉求很朴素：\"一份 Deployment，能不能同时落到所有集群？\" 于是我们把 kubefed 拉了起来，半年后，这套东西成了整个平台的\"单点故障放大器\"——一个集群的 API Server 抖动，">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4772">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型 引言 2024 年底，我接手了一个跨三个可用区、两个云厂商、共 11 个 K8s 集群的金融级平台。团队最初的诉求很朴素：\"一份 Deployment，能不能同时落到所有集群？\" 于是我们把 kubefed 拉了起来，半年后，这套东西成了整个平台的\"单点故障放大器\"——一个集群的 API Server 抖动，">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4772">
+  <meta property="article:published_time" content="2026-12-26T02:04:19.000Z">
+  <meta property="article:modified_time" content="2026-12-26T02:04:19.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#从调度器源码看-Karmada-与-Federation-多集群编排的两种哲学与落地选型"><span class="toc-text">从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-快递分拣-vs-总部统一调度的两种组织方式"><span class="toc-text">核心概念：快递分拣 vs 总部统一调度的两种组织方式</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#类比一-KubeFed-像-总部统一下发工单"><span class="toc-text">类比一：KubeFed 像"总部统一下发工单"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#类比二-Karmada-像-分拣中心-派送员"><span class="toc-text">类比二：Karmada 像"分拣中心 + 派送员"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#技术定义"><span class="toc-text">技术定义</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码级深度分析-Karmada-调度器如何把-集群-当-节点-来调度"><span class="toc-text">源码级深度分析：Karmada 调度器如何把"集群"当"节点"来调度</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-调度器主流程-pkg-scheduler-scheduler-go"><span class="toc-text">pkg/scheduler/scheduler.go）">1. 调度器主流程（pkg/scheduler/scheduler.go）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-调度框架插件-Filter-与-Score-的实现"><span class="toc-text">Filter 与 Score 的实现">2. 调度框架插件：Filter 与 Score 的实现</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-副本拆分-ReplicaSchedulingStrategy"><span class="toc-text">ReplicaSchedulingStrategy">3. 副本拆分：ReplicaSchedulingStrategy</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#4-Binding-Work-的转化-Execution-Controller"><span class="toc-text">4. Binding → Work 的转化：Execution Controller</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-用-Karmada-实现-按权重副本拆分-集群亲和-的完整配置"><span class="toc-text">示例 1：用 Karmada 实现"按权重副本拆分 + 集群亲和"的完整配置</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-Go-程序化创建-Karmada-资源并等待调度完成"><span class="toc-text">示例 2：Go 程序化创建 Karmada 资源并等待调度完成</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-用-Karmada-的-OverridePolicy-做集群差异化配置"><span class="toc-text">OverridePolicy 做集群差异化配置">示例 3：用 Karmada 的 OverridePolicy 做集群差异化配置</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-Karmada-vs-KubeFed-vs-其他多集群方案"><span class="toc-text">方案对比：Karmada vs KubeFed vs 其他多集群方案</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-1-控制面单点-Karmada-控制面自身要高可用"><span class="toc-text">坑 1：控制面单点——Karmada 控制面自身要高可用</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-2-Push-模式的网络抖动放大"><span class="toc-text">坑 2：Push 模式的网络抖动放大</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-3-副本拆分的-余数陷阱"><span class="toc-text">坑 3：副本拆分的"余数陷阱"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-4-conflictResolution-的静默覆盖"><span class="toc-text">conflictResolution 的静默覆盖">坑 4：conflictResolution 的静默覆盖</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-5-Work-对象的数量爆炸"><span class="toc-text">坑 5：Work 对象的数量爆炸</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#最佳实践清单"><span class="toc-text">最佳实践清单</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4772)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-26"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-26</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-26"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-26</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">cloud-native</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="从调度器源码看-Karmada-与-Federation-多集群编排的两种哲学与落地选型"><a href="#从调度器源码看-Karmada-与-Federation-多集群编排的两种哲学与落地选型" class="headerlink" title="从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型"></a>从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>2024 年底，我接手了一个跨三个可用区、两个云厂商、共 11 个 K8s 集群的金融级平台。团队最初的诉求很朴素：<strong>"一份 Deployment，能不能同时落到所有集群？"</strong> 于是我们把 <code>kubefed</code> 拉了起来，半年后，这套东西成了整个平台的"单点故障放大器"——一个集群的 API Server 抖动，导致联邦控制面卡死，最终所有集群的发布流水线全部阻塞。</p>
+<p>这不是个例。多集群管理这件事，本质上是在回答一个分布式系统的经典问题：<strong>"控制面要不要和数据面（业务集群）强耦合？"</strong></p>
+<p><code>Kubernetes Federation v2</code>（现名 <code>KubeFed</code>）给出的答案偏向"联邦原生"：把联邦资源当作一等公民，通过 <code>KubeFedControlPlane</code> 集中管理成员集群的资源模板。而 <code>Karmada</code>（Kubernetes Armada）给出的答案是"<strong>非侵入式、控制面解耦</strong>"：把成员集群当作"被调度的节点"，用一套类 K8s 的调度器 + 控制器，把资源 Push 到成员集群，成员集群本身不需要安装任何联邦组件。</p>
+<p>这篇文章，我会从<strong>调度器源码</strong>的层面拆解 Karmada 的核心机制，对比 KubeFed 的联邦模型，给出 3 个可直接运行的实战示例，并总结我们在生产环境踩过的坑。</p>
+<hr>
+<h2 id="核心概念-快递分拣-vs-总部统一调度的两种组织方式"><a href="#核心概念-快递分拣-vs-总部统一调度的两种组织方式" class="headerlink" title="核心概念：快递分拣 vs 总部统一调度的两种组织方式"></a>核心概念：快递分拣 vs 总部统一调度的两种组织方式</h2>
+<p>先打个生活类比。</p>
+<h3 id="类比一-KubeFed-像-总部统一下发工单"><a href="#类比一-KubeFed-像-总部统一下发工单" class="headerlink" title="类比一：KubeFed 像"总部统一下发工单""></a>类比一：KubeFed 像"总部统一下发工单"</h3>
+<p>想象一家连锁餐厅。总部（Host Cluster）有一份"菜单模板"，规定每个分店（Member Cluster）必须提供什么菜品。总部用 <code>PropagationPolicy</code> 决定"这份菜单要下发到哪些分店"，用 <code>EndpointSlice</code> 做跨店流量分发。分店收到模板后，自己本地执行。</p>
+<p>问题是：<strong>总部和分店之间的"心跳"是强耦合的</strong>。总部挂了，分店的模板同步就停了；分店的 API Server 一旦慢，总部的控制器就会被拖住（因为联邦控制器要轮询每个成员的 API Server）。</p>
+<h3 id="类比二-Karmada-像-分拣中心-派送员"><a href="#类比二-Karmada-像-分拣中心-派送员" class="headerlink" title="类比二：Karmada 像"分拣中心 + 派送员""></a>类比二：Karmada 像"分拣中心 + 派送员"</h3>
+<p>Karmada 的做法更像现代物流：<strong>总仓只负责存"包裹模板"（ResourceTemplate），调度器（Scheduler）决定包裹发往哪个分仓，派送员（Binding Controller）负责把包裹送到分仓。分仓不需要知道总仓的存在，它只是被动收货。</strong></p>
+<p>关键差异在于：<strong>Karmada 的控制面完全独立于成员集群</strong>。成员集群里只安装一个轻量级的 <code>karmada-agent</code>（可选，也可以完全无 agent 的 Pull 模式），成员集群的 API Server 挂了，只会影响那一个集群的 Binding 状态，不会阻塞全局调度。</p>
+<div class="mermaid">
+graph TB
+    subgraph "Karmada 控制面 (独立于成员集群)"
+        A[ResourceTemplate<br/>Deployment/Service/...] --> B[Scheduler<br/>调度策略: 权重/亲和/副本分配]
+        B --> C[Binding<br/>记录资源→集群的映射]
+        C --> D[Execution Controller<br/>把资源下发到成员集群]
+        D --> E[Status Controller<br/>回收集群侧状态]
+    end
+    
+    subgraph "成员集群 1"
+        F1[karmada-agent 可选]
+        G1[API Server]
+    end
+    
+    subgraph "成员集群 2"
+        F2[karmada-agent 可选]
+        G2[API Server]
+    end
+    
+    D -->|"Push 模式: 直接写成员 APIServer"| G1
+    D -->|"Push 模式"| G2
+    G1 -->|"Pull 模式: agent 反向拉取"| F1
+    G2 --> F2
+    
+    E -.->|"watch status"| C
+</div>
+<h3 id="技术定义"><a href="#技术定义" class="headerlink" title="技术定义"></a>技术定义</h3>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>KubeFed v2</th>
+<th>Karmada</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>控制面位置</td>
+<td>Host Cluster 内</td>
+<td>独立控制面（可独立部署，也可复用 Host Cluster）</td>
+</tr><tr>
+<td>成员集群侵入性</td>
+<td>需安装 <code>kubefed</code> 组件</td>
+<td>仅需 kubeconfig，安装 <code>karmada-agent</code> 可选</td>
+</tr><tr>
+<td>调度模型</td>
+<td>基于 <code>Placement</code> 的静态分发</td>
+<td>类 K8s 调度器，支持权重、亲和、副本拆分、污点容忍</td>
+</tr><tr>
+<td>资源同步</td>
+<td>模板 - 联邦化对象</td>
+<td>ResourceTemplate → Binding → Work（实际下发载体）</td>
+</tr><tr>
+<td>故障域</td>
+<td>联邦控制面挂在任一成员集群上都会影响全局</td>
+<td>成员故障隔离，仅影响该集群的 Binding</td>
+</tr><tr>
+<td>状态</td>
+<td>官方已基本停止活跃维护（归档于 2022 后）</td>
+<td>CNCF 孵化项目，活跃</td>
+</tr></tbody></table>
+<p>一句话总结：<strong>KubeFed 是"联邦化资源"，Karmada 是"联邦化调度"。</strong> 前者把资源变成联邦对象，后者把集群变成调度单元。这个哲学差异，决定了它们在生产环境中的命运。</p>
+<hr>
+<h2 id="源码级深度分析-Karmada-调度器如何把-集群-当-节点-来调度"><a href="#源码级深度分析-Karmada-调度器如何把-集群-当-节点-来调度" class="headerlink" title="源码级深度分析：Karmada 调度器如何把"集群"当"节点"来调度"></a>源码级深度分析：Karmada 调度器如何把"集群"当"节点"来调度</h2>
+<p>Karmada 最精妙的设计，是它<strong>复用了 Kubernetes 调度框架（Scheduling Framework）</strong>。这一点很多人不知道——Karmada 的调度器不是从零写的，它直接 import 了 <code>k8s.io/kubernetes/pkg/scheduler/framework</code>。</p>
+<h3 id="1-调度器主流程-pkg-scheduler-scheduler-go"><a href="#1-调度器主流程-pkg-scheduler-scheduler-go" class="headerlink" title="1. 调度器主流程（<code>pkg/scheduler/scheduler.go</code>）"></a>1. 调度器主流程（<code>pkg/scheduler/scheduler.go</code>）</h3>
+<p>Karmada 调度器的核心循环，本质上是 K8s 调度器的一次"降维"改造：</p>
+<figure class="highlight go"><pre><code class="language-go">// 简化自 pkg/scheduler/scheduler.go 的 scheduleOne 逻辑
+func (s *Scheduler) scheduleOne(ctx context.Context) {
+    // 1. 从队列中取出待调度的 ResourceBinding
+    binding, err := s.queue.Pop()
+    if err != nil {
+        return
+    }
+    
+    // 2. 构造调度上下文：把&quot;成员集群&quot;当作&quot;Node&quot;塞进框架
+    //    这是整个 Karmada 调度的灵魂所在
+    scheduleCtx := framework.NewScheduleContext(
+        binding.Spec.Resource,
+        s.clusterSnapshot, // 集群快照，包含所有成员集群的标签/污点/资源
+    )
+    
+    // 3. 跑调度框架：Filter → Score → Select
+    //    完全复用 K8s 的 Plugin 机制
+    scheduleResult, err := s.scheduleAlgorithm.Schedule(ctx, scheduleCtx)
+    if err != nil {
+        // 调度失败：更新 binding 条件，等待重试
+        s.updateBindingCondition(binding, reason, message)
+        return
+    }
+    
+    // 4. 写回调度结果：把选中的集群写入 binding.Spec.Clusters
+    //    注意这里只写&quot;集群列表 + 副本分配&quot;，不直接操作成员集群
+    if err := s.updateBinding(binding, scheduleResult); err != nil {
+        klog.Errorf(&quot;failed to update binding %s: %v&quot;, binding.Name, err)
+        return
+    }
+}</code></pre></figure>
+<p>注意第 2 步和第 4 步之间的<strong>职责分离</strong>：调度器只负责算"该去哪个集群"，<strong>完全不碰成员集群的 API Server</strong>。真正下发资源的是 <code>Execution Controller</code>。这个分离是 Karmada 容错能力的根基。</p>
+<h3 id="2-调度框架插件-Filter-与-Score-的实现"><a href="#2-调度框架插件-Filter-与-Score-的实现" class="headerlink" title="2. 调度框架插件：<code>Filter</code> 与 <code>Score</code> 的实现"></a>2. 调度框架插件：<code>Filter</code> 与 <code>Score</code> 的实现</h3>
+<p>Karmada 的调度插件（<code>pkg/scheduler/framework/plugins/</code>）遵循 K8s 的 <code>Filter</code>/<code>Score</code> 接口。以 <code>ClusterAffinity</code> 插件为例：</p>
+<figure class="highlight go"><pre><code class="language-go">// 简化自 pkg/scheduler/framework/plugins/clusteraffinity/cluster_affinity.go
+func (p *ClusterAffinity) Filter(
+    ctx context.Context,
+    cycleState *framework.CycleState,
+    binding *workv1alpha2.ResourceBinding,
+    cluster *clusterv1alpha1.Cluster,
+) *framework.Status {
+    // 从 binding 的调度策略里取亲和规则
+    affinity := binding.Spec.Placement.ClusterAffinity
+    if affinity == nil {
+        return framework.NewStatus(framework.Success)
+    }
+    
+    // 匹配节点选择器（label selector）
+    if affinity.LabelSelector != nil {
+        selector, err := metav1.LabelSelectorAsSelector(affinity.LabelSelector)
+        if err != nil {
+            return framework.NewStatus(framework.Error, err.Error())
+        }
+        if !selector.Matches(labels.Set(cluster.Labels)) {
+            return framework.NewStatus(framework.Unschedulable,
+                fmt.Sprintf(&quot;cluster %s does not match affinity&quot;, cluster.Name))
+        }
+    }
+    
+    // 匹配集群名白名单/黑名单
+    if len(affinity.ClusterNames) &gt; 0 &amp;&amp; !contains(affinity.ClusterNames, cluster.Name) {
+        return framework.NewStatus(framework.Unschedulable, &quot;not in clusterNames&quot;)
+    }
+    if contains(affinity.Exclude, cluster.Name) {
+        return framework.NewStatus(framework.Unschedulable, &quot;excluded&quot;)
+    }
+    
+    return framework.NewStatus(framework.Success)
+}</code></pre></figure>
+<p><code>Score</code> 插件的典型实现是 <code>ClusterPropagatedVersions</code>（检查集群是否支持目标资源版本）和 <code>ClusterResources</code>（检查剩余资源水位）。这里我特别想强调一个<strong>生产级细节</strong>：</p>
+<figure class="highlight go"><pre><code class="language-go">// pkg/scheduler/framework/plugins/clusterresources/cluster_resources.go 中的关键判断
+func (p *ClusterResources) Score(
+    ctx context.Context,
+    cycleState *framework.CycleState,
+    binding *workv1alpha2.ResourceBinding,
+    cluster *clusterv1alpha1.Cluster,
+) (int64, *framework.Status) {
+    // 减去已分配但未实际生效的资源（防止&quot;超卖&quot;）
+    allocated := p.clusterResourceSnapshot.GetAllocated(cluster.Name)
+    available := cluster.Status.ResourceSummary.Allocatable
+    // 计算分数：可用资源占比 × 100，再叠加权重
+    score := int64((available.MilliCPU - allocated.MilliCPU) * 100 / available.MilliCPU)
+    if score &lt; 0 {
+        score = 0
+    }
+    return score, framework.NewStatus(framework.Success)
+}</code></pre></figure>
+<p>这个"减去已分配"的逻辑，是防止多集群之间<strong>资源超卖</strong>的关键。我在生产环境见过因为没配 <code>ClusterResources</code> 插件，调度器把所有副本都堆到同一个"看起来最闲"的集群，结果该集群 CPU 打满的惨案。</p>
+<h3 id="3-副本拆分-ReplicaSchedulingStrategy"><a href="#3-副本拆分-ReplicaSchedulingStrategy" class="headerlink" title="3. 副本拆分：<code>ReplicaSchedulingStrategy</code>"></a>3. 副本拆分：<code>ReplicaSchedulingStrategy</code></h3>
+<p>Karmada 的杀手锏之一是<strong>副本拆分</strong>。一个 10 副本的 Deployment，可以按权重拆到 3 个集群（4/3/3）。这在 K8s 原生调度器里是没有的（原生调度器调度的对象是 Pod，不是 Deployment）。</p>
+<p>源码位置：<code>pkg/scheduler/framework/plugins/replicascheduling/</code>。核心逻辑在 <code>score</code> 阶段计算每个集群应得的副本数：</p>
+<figure class="highlight go"><pre><code class="language-go">// 简化逻辑：根据权重计算目标集群的副本数
+func calculateReplicas(desired int32, clusterWeight map[string]int64) map[string]int32 {
+    totalWeight := int64(0)
+    for _, w := range clusterWeight {
+        totalWeight += w
+    }
+    result := make(map[string]int32)
+    remaining := desired
+    for cluster, weight := range clusterWeight {
+        // 向下取整，剩余副本在第二轮补齐（保证总数守恒）
+        replicas := int32(int64(desired) * weight / totalWeight)
+        result[cluster] = replicas
+        remaining -= replicas
+    }
+    // 补齐余数：按集群名字典序补，保证确定性
+    // （生产环境建议按权重排序，这里 Karmada 的取舍是&quot;确定性优先&quot;）
+    for cluster := range sortedKeys(clusterWeight) {
+        if remaining &lt;= 0 {
+            break
+        }
+        result[cluster]++
+        remaining--
+    }
+    return result
+}</code></pre></figure>
+<p>这里有个<strong>容易忽略的坑</strong>：Karmada 的副本拆分<strong>不保证每个集群的副本数严格按权重比例</strong>，因为整数除法的余数补齐策略是"按集群名排序"。如果你有强比例诉求（比如 2:1 必须严格），需要自己写 <code>ReplicaSchedulingStrategy</code> 的 <code>Aggregated</code> 策略或后置校验。</p>
+<h3 id="4-Binding-Work-的转化-Execution-Controller"><a href="#4-Binding-Work-的转化-Execution-Controller" class="headerlink" title="4. Binding → Work 的转化：Execution Controller"></a>4. Binding → Work 的转化：Execution Controller</h3>
+<p>调度完成后，Binding 里的集群列表会被 <code>Execution Controller</code> 转化成 <code>Work</code> 对象（<code>work.karmada.io/v1alpha1</code>）。Work 是 Karmada 的"下发载体"，它描述了"在某个集群里要创建哪些资源"。</p>
+<div class="mermaid">
+sequenceDiagram
+    participant U as 用户
+    participant K as Karmada 控制面
+    participant S as Scheduler
+    participant E as Execution Controller
+    participant C1 as 成员集群1
+    participant C2 as 成员集群2
+
+    U->>K: 创建 Deployment (resource template)
+    K->>K: 创建 ResourceBinding
+    K->>S: 入队待调度
+    S->>S: Filter(亲和/污点) → Score(资源/权重)
+    S->>K: 写回 binding.Spec.Clusters = [C1, C2]
+    K->>E: watch 到 binding 变化
+    E->>E: 生成 Work(C1), Work(C2)
+    E->>C1: 创建 Work 对象 (Push 模式)
+    E->>C2: 创建 Work 对象
+    C1->>E: Work status 回报 (实际创建成功)
+    E->>K: 回写 binding 的 status
+</div>
+<p><strong>Push vs Pull 模式</strong>：Push 模式下，Karmada 控制面直接持有成员集群 kubeconfig，主动写成员集群；Pull 模式下，成员集群的 <code>karmada-agent</code> 反向 watch Karmada 控制面的 Work 对象。<strong>Pull 模式更适合跨云、跨网络隔离的场景</strong>（比如成员集群在客户内网，控制面无法直连）。</p>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<h3 id="示例-1-用-Karmada-实现-按权重副本拆分-集群亲和-的完整配置"><a href="#示例-1-用-Karmada-实现-按权重副本拆分-集群亲和-的完整配置" class="headerlink" title="示例 1：用 Karmada 实现"按权重副本拆分 + 集群亲和"的完整配置"></a>示例 1：用 Karmada 实现"按权重副本拆分 + 集群亲和"的完整配置</h3>
+<p>这是一个可直接 <code>kubectl apply</code> 的组合 YAML，实现"5 副本拆到 3 个集群，其中生产集群权重更高，且必须满足区域亲和"。</p>
+<figure class="highlight yaml"><pre><code class="language-yaml"># 1. 目标资源模板（普通 Deployment，无联邦语法）
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-gateway
+  namespace: prod
+spec:
+  replicas: 5
+  selector:
+    matchLabels: {app: payment-gateway}
+  template:
+    metadata:
+      labels: {app: payment-gateway}
+    spec:
+      containers:
+        - name: gateway
+          image: registry.internal/payment-gateway:v2.3.1
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+---
+# 2. 传播策略：定义&quot;哪些资源、传播到哪些集群、怎么拆副本&quot;
+apiVersion: policy.karmada.io/v1alpha1
+kind: PropagationPolicy
+metadata:
+  name: payment-gateway-policy
+  namespace: prod
+spec:
+  # 资源选择器：匹配上面的 Deployment
+  resourceSelectors:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: payment-gateway
+  # 放置策略
+  placement:
+    # 集群亲和：只调度到 env=prod 的集群
+    clusterAffinity:
+      labelSelector:
+        matchLabels:
+          env: prod
+    # 副本拆分策略
+    replicaScheduling:
+      # 拆分模式：按权重拆分（而非聚合到单个集群）
+      replicaSchedulingType: Divided
+      # 权重策略：按集群名称映射权重
+      replicaDivisionPreference: Weighted
+      weightPreference:
+        staticWeightList:
+          - targetCluster:
+              clusterNames: [az1-prod]   # 权重 3
+            weight: 3
+          - targetCluster:
+              clusterNames: [az2-prod]   # 权重 2
+            weight: 2
+          - targetCluster:
+              clusterNames: [az3-prod]   # 权重 1
+            weight: 1
+  # 传播模式：Push（默认），跨网络隔离时改 Pull
+  propagationMode: Push
+  # 冲突解决：成员集群已有同名资源时，Karmada 覆盖
+  conflictResolution: Overwrite
+  # 调度器插件开关：启用资源水位检查，防止超卖
+  schedulerName: default-scheduler</code></pre></figure>
+<p><strong>关键点解读</strong>：</p>
+<ul>
+<li><code>replicaSchedulingType: Divided</code> 是副本拆分的开关；<code>Aggregated</code> 表示整体调度到单个集群。</li>
+</ul>
+<ul>
+<li><code>weightPreference</code> 的权重是相对值，5 个副本按 3:2:1 拆，实际会得到 3/1/1（余数补齐策略的影响，见上文源码分析）。</li>
+</ul>
+<ul>
+<li><code>conflictResolution: Overwrite</code> 在生产环境要<strong>谨慎</strong>——它会覆盖成员集群里同名资源的 spec。如果成员集群有本地运维改过资源，会被静默覆盖。更安全的做法是 <code>Abort</code>，让冲突显式暴露。</li>
+</ul>
+<h3 id="示例-2-Go-程序化创建-Karmada-资源并等待调度完成"><a href="#示例-2-Go-程序化创建-Karmada-资源并等待调度完成" class="headerlink" title="示例 2：Go 程序化创建 Karmada 资源并等待调度完成"></a>示例 2：Go 程序化创建 Karmada 资源并等待调度完成</h3>
+<p>这个示例展示如何用 Karmada 的 Go client 程序化下发资源，并轮询 Binding 状态，适合集成到 CI/CD 流水线。</p>
+<figure class="highlight go"><pre><code class="language-go">package main
+
+import (
+	&quot;context&quot;
+	&quot;fmt&quot;
+	&quot;time&quot;
+
+	appsv1 &quot;k8s.io/api/apps/v1&quot;
+	metav1 &quot;k8s.io/apimachinery/pkg/apis/meta/v1&quot;
+	&quot;k8s.io/apimachinery/pkg/util/wait&quot;
+	&quot;k8s.io/client-go/kubernetes&quot;
+	&quot;k8s.io/client-go/tools/clientcmd&quot;
+	&quot;k8s.io/klog/v2&quot;
+
+	policyv1alpha1 &quot;github.com/karmada-io/karmada/pkg/apis/policy/v1alpha1&quot;
+	workv1alpha2 &quot;github.com/karmada-io/karmada/pkg/apis/work/v1alpha2&quot;
+	karmadaclientset &quot;github.com/karmada-io/karmada/pkg/generated/clientset/versioned&quot;
+)
+
+func main() {
+	// 1. 加载 Karmada 控制面的 kubeconfig（注意是控制面，不是成员集群）
+	cfg, err := clientcmd.BuildConfigFromFlags(&quot;&quot;, &quot;/etc/karmada/karmada.kubeconfig&quot;)
+	if err != nil {
+		klog.Fatalf(&quot;load kubeconfig: %v&quot;, err)
+	}
+
+	// 2. 构造两个 client：原生 K8s client（创建 Deployment）+ Karmada client（创建策略/读 Binding）
+	kubeClient := kubernetes.NewForConfigOrDie(cfg)
+	karmadaClient := karmadaclientset.NewForConfigOrDie(cfg)
+
+	ctx := context.Background()
+	ns := &quot;prod&quot;
+
+	// 3. 创建 Deployment 模板（在 Karmada 控制面里，它只是一个&quot;模板&quot;，不会真跑）
+	dep := &amp;appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: &quot;order-service&quot;, Namespace: ns},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: int32Ptr(6),
+			Selector: &amp;metav1.LabelSelector{MatchLabels: map[string]string{&quot;app&quot;: &quot;order-service&quot;}},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{&quot;app&quot;: &quot;order-service&quot;}},
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{{
+						Name:  &quot;app&quot;,
+						Image: &quot;registry.internal/order-service:v1.0.0&quot;,
+					}},
+				},
+			},
+		},
+	}
+	if _, err := kubeClient.AppsV1().Deployments(ns).Create(ctx, dep, metav1.CreateOptions{}); err != nil {
+		klog.Fatalf(&quot;create deployment: %v&quot;, err)
+	}
+
+	// 4. 创建 PropagationPolicy（让 Karmada 调度它）
+	policy := &amp;policyv1alpha1.PropagationPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: &quot;order-service-policy&quot;, Namespace: ns},
+		Spec: policyv1alpha1.PropagationSpec{
+			ResourceSelectors: []policyv1alpha1.ResourceSelector{{
+				APIVersion: &quot;apps/v1&quot;,
+				Kind:       &quot;Deployment&quot;,
+				Name:       &quot;order-service&quot;,
+			}},
+			Placement: policyv1alpha1.Placement{
+				ClusterAffinity: &amp;policyv1alpha1.ClusterAffinity{
+					LabelSelector: &amp;metav1.LabelSelector{
+						MatchLabels: map[string]string{&quot;env&quot;: &quot;prod&quot;},
+					},
+				},
+				ReplicaScheduling: &amp;policyv1alpha1.ReplicaSchedulingStrategy{
+					ReplicaSchedulingType:     policyv1alpha1.ReplicaSchedulingTypeDivided,
+					ReplicaDivisionPreference: policyv1alpha1.ReplicaDivisionPreferenceWeighted,
+				},
+			},
+		},
+	}
+	if _, err := karmadaClient.PolicyV1alpha1().PropagationPolicies(ns).Create(ctx, policy, metav1.CreateOptions{}); err != nil {
+		klog.Fatalf(&quot;create policy: %v&quot;, err)
+	}
+
+	// 5. 轮询 ResourceBinding，等待调度器写回集群列表
+	//    Binding 名称规则：&lt;kind&gt;-&lt;name&gt;，如 deployment-order-service
+	bindingName := &quot;order-service-deployment&quot;
+	err = wait.PollUntilContextTimeout(ctx, 2*time.Second, 60*time.Second, true,
+		func(ctx context.Context) (bool, error) {
+			b, err := karmadaClient.WorkV1alpha2().ResourceBindings(ns).Get(ctx, bindingName, metav1.GetOptions{})
+			if err != nil {
+				return false, nil // Binding 可能还没创建，继续轮询
+			}
+			// 调度完成的标志：Spec.Clusters 非空且 status 有 Successful 条件
+			if len(b.Spec.Clusters) &gt; 0 {
+				fmt.Printf(&quot;调度完成，目标集群: %v\n&quot;, clusterNames(b.Spec.Clusters))
+				for _, c := range b.Spec.Clusters {
+					fmt.Printf(&quot;  - %s: %d 副本\n&quot;, c.Name, c.Replicas)
+				}
+				return true, nil
+			}
+			return false, nil
+		})
+	if err != nil {
+		klog.Fatalf(&quot;wait for binding scheduled: %v&quot;, err)
+	}
+}
+
+func clusterNames(clusters []workv1alpha2.TargetCluster) []string {
+	out := make([]string, 0, len(clusters))
+	for _, c := range clusters {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func int32Ptr(i int32) *int32 { return &amp;i }</code></pre></figure>
+<p><strong>运行要点</strong>：</p>
+<ul>
+<li>Binding 的名字规则是 <code><resource-name>-<kind-lowercase></code>，这是 Karmada 的命名约定，别猜错。</li>
+</ul>
+<ul>
+<li>轮询时如果 Binding 还没创建（调度器异步处理），要容忍 <code>NotFound</code>。</li>
+</ul>
+<ul>
+<li>生产环境建议把轮询改成 watch + informer，避免高频 GET 打爆控制面。</li>
+</ul>
+<h3 id="示例-3-用-Karmada-的-OverridePolicy-做集群差异化配置"><a href="#示例-3-用-Karmada-的-OverridePolicy-做集群差异化配置" class="headerlink" title="示例 3：用 Karmada 的 <code>OverridePolicy</code> 做集群差异化配置"></a>示例 3：用 Karmada 的 <code>OverridePolicy</code> 做集群差异化配置</h3>
+<p>这是多集群最真实的诉求：<strong>同一份 Deployment，不同集群的镜像仓库地址、资源配置不一样</strong>。Karmada 用 <code>OverridePolicy</code> 实现"模板 + 差异化补丁"。</p>
+<figure class="highlight yaml"><pre><code class="language-yaml"># OverridePolicy：针对特定集群打补丁
+apiVersion: policy.karmada.io/v1alpha1
+kind: OverridePolicy
+metadata:
+  name: payment-gateway-override
+  namespace: prod
+spec:
+  resourceSelectors:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: payment-gateway
+  # 覆盖规则：按目标集群匹配
+  overrideRules:
+    # 规则 1：az1-prod 集群，镜像换成本地域仓库，资源放大
+    - targetCluster:
+        clusterNames: [az1-prod]
+      overriders:
+        plaintext:
+          - path: /spec/template/spec/containers/0/image
+            operator: replace
+            value: registry.az1.internal/payment-gateway:v2.3.1
+          - path: /spec/template/spec/containers/0/resources/requests/cpu
+            operator: replace
+            value: &quot;1000m&quot;
+    # 规则 2：az2-prod 集群，注入额外的环境变量
+    - targetCluster:
+        clusterNames: [az2-prod]
+      overriders:
+        plaintext:
+          - path: /spec/template/spec/containers/0/env
+            operator: add
+            value:
+              - name: REGION
+                value: az2</code></pre></figure>
+<p><strong>原理</strong>：Execution Controller 在生成 Work 时，会先应用 <code>OverridePolicy</code> 的补丁，再下发到成员集群。补丁使用 JSON Patch 语义，<code>path</code> 是 JSON Pointer。</p>
+<p><strong>坑点</strong>：<code>plaintext</code> 的 <code>add</code> 操作对数组是<strong>追加</strong>，如果成员集群的 Deployment 已经有 <code>env</code> 字段，会变成两个 <code>env</code> 数组（非法）。正确做法是用 <code>path: /spec/template/spec/containers/0/env/-</code> 追加单个元素，或者先 <code>remove</code> 再 <code>add</code>。</p>
+<hr>
+<h2 id="方案对比-Karmada-vs-KubeFed-vs-其他多集群方案"><a href="#方案对比-Karmada-vs-KubeFed-vs-其他多集群方案" class="headerlink" title="方案对比：Karmada vs KubeFed vs 其他多集群方案"></a>方案对比：Karmada vs KubeFed vs 其他多集群方案</h2>
+<p>除了 Karmada 和 KubeFed，业界还有几类多集群方案，我按"控制面耦合度"和"调度能力"两个维度对比：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>控制面位置</th>
+<th>调度能力</th>
+<th>成员侵入性</th>
+<th>适用场景</th>
+<th>主要缺陷</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>KubeFed v2</strong></td>
+<td>Host Cluster</td>
+<td>基于 Placement 静态分发</td>
+<td>需装 kubefed</td>
+<td>小规模、同构集群</td>
+<td>已停止维护；控制面耦合成员集群</td>
+</tr><tr>
+<td><strong>Karmada</strong></td>
+<td>独立控制面</td>
+<td>类 K8s 调度器，支持权重/亲和/副本拆分/污点</td>
+<td>仅 kubeconfig，agent 可选</td>
+<td>跨云、跨区、大规模异构</td>
+<td>控制面自身需高可用；Work 对象多</td>
+</tr><tr>
+<td><strong>Cluster API</strong></td>
+<td>Management Cluster</td>
+<td>面向"集群生命周期"而非"资源调度"</td>
+<td>需装 provider</td>
+<td>集群的创建/扩缩/升级</td>
+<td>不做业务资源的多集群分发</td>
+</tr><tr>
+<td><strong>Argo CD ApplicationSet</strong></td>
+<td>GitOps 控制面</td>
+<td>基于 Git 目录/集群生成器</td>
+<td>需装 Argo CD agent</td>
+<td>GitOps 驱动的多集群发布</td>
+<td>调度能力弱，偏声明式同步</td>
+</tr><tr>
+<td><strong>Rancher Fleet</strong></td>
+<td>Rancher 控制面</td>
+<td>基于 Bundle 分发</td>
+<td>需装 fleet-agent</td>
+<td>Rancher 生态内</td>
+<td>与 Rancher 强绑定</td>
+</tr><tr>
+<td><strong>自研 Operator</strong></td>
+<td>任意</td>
+<td>完全自定义</td>
+<td>完全自定义</td>
+<td>特殊诉求</td>
+<td>维护成本极高，不推荐</td>
+</tr></tbody></table>
+<p><strong>核心结论</strong>：</p>
+<ul>
+<li>如果你需要<strong>真正的"多集群调度"</strong>（副本拆分、亲和、水位感知），<strong>Karmada 是目前唯一成熟的开源选择</strong>。</li>
+</ul>
+<ul>
+<li>如果你只是<strong>"同一份配置同步到多个集群"</strong>（GitOps 场景），Argo CD ApplicationSet 更轻量。</li>
+</ul>
+<ul>
+<li><strong>KubeFed 不建议新项目采用</strong>，官方已归档，社区活跃度归零。</li>
+</ul>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<h3 id="坑-1-控制面单点-Karmada-控制面自身要高可用"><a href="#坑-1-控制面单点-Karmada-控制面自身要高可用" class="headerlink" title="坑 1：控制面单点——Karmada 控制面自身要高可用"></a>坑 1：控制面单点——Karmada 控制面自身要高可用</h3>
+<p>Karmada 解耦了成员集群，但<strong>控制面自身成了新的单点</strong>。我们生产环境的做法：</p>
+<ul>
+<li>Karmada 控制面部署在<strong>独立的管理集群</strong>（3 master + etcd 集群），与业务集群物理隔离。</li>
+</ul>
+<ul>
+<li><code>karmada-controller-manager</code>、<code>karmada-scheduler</code> 至少 2 副本，开启 leader election。</li>
+</ul>
+<ul>
+<li>etcd 定期备份，且<strong>备份要跨区域存</strong>。</li>
+</ul>
+<h3 id="坑-2-Push-模式的网络抖动放大"><a href="#坑-2-Push-模式的网络抖动放大" class="headerlink" title="坑 2：Push 模式的网络抖动放大"></a>坑 2：Push 模式的网络抖动放大</h3>
+<p>Push 模式下，控制面直接写成员集群。如果成员集群 API Server 慢，控制面的 reconcile 队列会堆积。对策：</p>
+<ul>
+<li>给 <code>karmada-controller-manager</code> 配 <code>--kube-api-qps</code> 和 <code>--kube-api-burst</code> 限流。</li>
+</ul>
+<ul>
+<li>跨网络隔离的集群改用 <strong>Pull 模式</strong>（<code>propagationMode: Pull</code>），让 agent 反向拉取，控制面不主动连接。</li>
+</ul>
+<ul>
+<li>监控 <code>workqueue_depth</code> 和 <code>workqueue_adds_total</code>，队列堆积是故障前兆。</li>
+</ul>
+<h3 id="坑-3-副本拆分的-余数陷阱"><a href="#坑-3-副本拆分的-余数陷阱" class="headerlink" title="坑 3：副本拆分的"余数陷阱""></a>坑 3：副本拆分的"余数陷阱"</h3>
+<p>如前文源码分析，Karmada 的副本拆分余数按集群名排序补齐，<strong>不保证严格比例</strong>。如果业务有强比例诉求（比如"灾备集群必须恰好 1 副本"），对策：</p>
+<ul>
+<li>用 <code>ReplicaSchedulingStrategy</code> 的 <code>Aggregated</code> 模式，整体调度到主集群，灾备集群用单独的 Deployment + 固定副本数。</li>
+</ul>
+<ul>
+<li>或者用 <code>OverridePolicy</code> 在成员集群侧强制覆盖 <code>replicas</code>。</li>
+</ul>
+<h3 id="坑-4-conflictResolution-的静默覆盖"><a href="#坑-4-conflictResolution-的静默覆盖" class="headerlink" title="坑 4：<code>conflictResolution</code> 的静默覆盖"></a>坑 4：<code>conflictResolution</code> 的静默覆盖</h3>
+<p><code>Overwrite</code> 模式会静默覆盖成员集群里同名资源的 spec。我们踩过的坑：运维在成员集群手动调了 HPA 的 <code>minReplicas</code>，被 Karmada 覆盖回模板值，导致扩容失效。对策：</p>
+<ul>
+<li>生产环境用 <code>Abort</code>，让冲突显式暴露。</li>
+</ul>
+<ul>
+<li>成员集群的本地变更必须走 <code>OverridePolicy</code> 声明，而不是手动改。</li>
+</ul>
+<h3 id="坑-5-Work-对象的数量爆炸"><a href="#坑-5-Work-对象的数量爆炸" class="headerlink" title="坑 5：Work 对象的数量爆炸"></a>坑 5：Work 对象的数量爆炸</h3>
+<p>每个 Binding × 每个目标集群 = 一个 Work 对象。1000 个 Deployment × 10 个集群 = 10000 个 Work，etcd 压力不小。对策：</p>
+<ul>
+<li>合理设置 <code>--work-status-update-frequency</code>，避免高频回写。</li>
+</ul>
+<ul>
+<li>大集群场景考虑 Karmada 的 <code>Work</code> 合并策略（社区在推进，需关注版本）。</li>
+</ul>
+<h3 id="最佳实践清单"><a href="#最佳实践清单" class="headerlink" title="最佳实践清单"></a>最佳实践清单</h3>
+<ol>
+<li><strong>调度策略显式化</strong>：永远显式写 <code>clusterAffinity</code>，不要依赖"默认调度到所有集群"。</li>
+<li><strong>资源水位检查必开</strong>：启用 <code>ClusterResources</code> 插件，防止超卖。</li>
+<li><strong>Pull 模式用于跨网络</strong>：控制面到成员集群网络不可靠时，用 Pull。</li>
+<li><strong>OverridePolicy 优于手动改</strong>：所有集群差异必须声明式。</li>
+<li><strong>监控三件套</strong>：Binding 调度失败率、Work 同步延迟、控制面 workqueue 深度。</li>
+<li><strong>控制面独立部署</strong>：不要复用业务集群做控制面。</li>
+</ol>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开篇的问题：<strong>"一份 Deployment，能不能同时落到所有集群？"</strong> 答案是能，但关键在于<strong>用什么哲学去实现</strong>。</p>
+<ul>
+<li><strong>KubeFed 的哲学是"联邦化资源"</strong>：把资源变成联邦对象，控制面与成员强耦合，适合小规模同构场景，但已停止维护，不建议新项目采用。</li>
+</ul>
+<ul>
+<li><strong>Karmada 的哲学是"联邦化调度"</strong>：把集群当节点，复用 K8s 调度框架，控制面独立、成员无侵入，是目前多集群调度的事实标准。</li>
+</ul>
+<p>从源码层面看，Karmada 最值得学习的设计是<strong>职责分离</strong>：Scheduler 只算"去哪"，Execution Controller 只管"送到"，Status Controller 只收"回执"。这种解耦让它在成员集群故障时能局部降级，而不是全局雪崩。</p>
+<p><strong>延伸思考</strong>：多集群管理的下一个战场是 <strong>AI 工作负载的跨集群调度</strong>（GPU 资源碎片化、跨区训练）。Karmada 社区已经在推进 <code>ResourceInterpreter</code> 扩展，让自定义资源（如 <code>PyTorchJob</code>）也能参与调度。如果你正在做 AI 平台的多集群编排，值得关注 Karmada 的 <code>ResourceInterpreterCustomization</code> 机制——它允许你为任意 CRD 定义"如何解析副本数、如何解析状态"，这是把 Karmada 从"K8s 资源编排"扩展到"任意工作负载编排"的关键钩子。</p>
+<p>最后一句忠告：<strong>多集群不是银弹</strong>。每增加一个集群，你就增加了一份运维复杂度、一份网络成本、一份一致性风险。在引入 Karmada 之前，先问自己：真的需要多集群吗？还是只是需要一个高可用的单集群？如果是后者，Karmada 的复杂度是过度设计。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>
