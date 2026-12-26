@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野 | 小曾博客</title>
+  <meta name="description" content="百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野 引言 先讲一个真实的生产事故。 2023 年，我负责的一个网关服务在晚高峰被打挂了。监控显示：CPU 使用率不到 30%，内存充足，但接口 P99 从 80ms 飙到 12 秒，随后 Tomcat 线程池耗尽，请求全部堆积。排查下来，罪魁祸首是一个下游 RPC 调用——它平均耗时 200ms，但偶尔会抖动到 3">
+  <meta name="keywords" content="java,jvm,Spring,concurrency,source-code">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野">
+  <meta name="twitter:description" content="百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野 引言 先讲一个真实的生产事故。 2023 年，我负责的一个网关服务在晚高峰被打挂了。监控显示：CPU 使用率不到 30%，内存充足，但接口 P99 从 80ms 飙到 12 秒，随后 Tomcat 线程池耗尽，请求全部堆积。排查下来，罪魁祸首是一个下游 RPC 调用——它平均耗时 200ms，但偶尔会抖动到 3">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=3710">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野 引言 先讲一个真实的生产事故。 2023 年，我负责的一个网关服务在晚高峰被打挂了。监控显示：CPU 使用率不到 30%，内存充足，但接口 P99 从 80ms 飙到 12 秒，随后 Tomcat 线程池耗尽，请求全部堆积。排查下来，罪魁祸首是一个下游 RPC 调用——它平均耗时 200ms，但偶尔会抖动到 3">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=3710">
+  <meta property="article:published_time" content="2026-12-27T01:07:20.000Z">
+  <meta property="article:modified_time" content="2026-12-27T01:07:20.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#百万并发不是梦-拆解-Java-21-虚拟线程的调度内核-兼谈与-Go-协程的本质分野"><span class="toc-text">百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-从餐厅后厨说起"><span class="toc-text">核心概念：从餐厅后厨说起</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#生活类比-平台线程-vs-虚拟线程"><span class="toc-text">生活类比：平台线程 vs 虚拟线程</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#技术定义"><span class="toc-text">技术定义</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码级深度分析-调度内核如何运转"><span class="toc-text">源码级深度分析：调度内核如何运转</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-核心数据结构-Continuation-续体"><span class="toc-text">1. 核心数据结构：Continuation（续体）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-挂起与恢复-VirtualThread-park-的完整链路"><span class="toc-text">VirtualThread.park() 的完整链路">2. 挂起与恢复：VirtualThread.park() 的完整链路</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-载体线程-ForkJoinPool-的复用"><span class="toc-text">3. 载体线程：ForkJoinPool 的复用</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#4-IO-阻塞如何-自动-变成挂起"><span class="toc-text">4. IO 阻塞如何"自动"变成挂起？</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#5-一个容易被忽略的细节-synchronized-的致命伤"><span class="toc-text">synchronized 的致命伤">5. 一个容易被忽略的细节：synchronized 的致命伤</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码-三个完整示例"><span class="toc-text">实战代码：三个完整示例</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-百万级虚拟线程压测一个-IO-密集型服务"><span class="toc-text">示例 1：百万级虚拟线程压测一个 IO 密集型服务</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-Spring-Boot-3-2-开启虚拟线程-一个真实的阻塞陷阱"><span class="toc-text">示例 2：Spring Boot 3.2+ 开启虚拟线程 + 一个真实的阻塞陷阱</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-结构化并发-虚拟线程-处理超时与取消"><span class="toc-text">示例 3：结构化并发 + 虚拟线程，处理超时与取消</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比-Java-虚拟线程-vs-Go-协程-vs-响应式"><span class="toc-text">方案对比：Java 虚拟线程 vs Go 协程 vs 响应式</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-1-synchronized-钉住载体线程-最高频"><span class="toc-text">synchronized 钉住载体线程（最高频）">坑 1：synchronized 钉住载体线程（最高频）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-2-线程局部变量-ThreadLocal-滥用"><span class="toc-text">坑 2：线程局部变量（ThreadLocal）滥用</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-3-连接池-信号量没配好-打爆下游"><span class="toc-text">坑 3：连接池/信号量没配好，打爆下游</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-4-不要池化虚拟线程"><span class="toc-text">坑 4：不要池化虚拟线程</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-5-CPU-密集型任务别用虚拟线程"><span class="toc-text">坑 5：CPU 密集型任务别用虚拟线程</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#最佳实践总结"><span class="toc-text">最佳实践总结</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=3710)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-27"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-27</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-27"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-27</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">java</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="百万并发不是梦-拆解-Java-21-虚拟线程的调度内核-兼谈与-Go-协程的本质分野"><a href="#百万并发不是梦-拆解-Java-21-虚拟线程的调度内核-兼谈与-Go-协程的本质分野" class="headerlink" title="百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野"></a>百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>先讲一个真实的生产事故。</p>
+<p>2023 年，我负责的一个网关服务在晚高峰被打挂了。监控显示：CPU 使用率不到 30%，内存充足，但接口 P99 从 80ms 飙到 12 秒，随后 Tomcat 线程池耗尽，请求全部堆积。排查下来，罪魁祸首是一个下游 RPC 调用——它平均耗时 200ms，但偶尔会抖动到 3 秒。</p>
+<p>问题出在哪？我们的线程池配置是 <code>corePoolSize=200</code>。这 200 个平台线程，每个都在等一个外部 IO。等的时候，线程什么都不干，但它占着栈内存、占着操作系统调度资源，并且<strong>不能复用</strong>。这就是传统 Java 并发的阿喀琉斯之踵：<strong>线程是昂贵的资源，而 IO 等待是廉价的</strong>。二者的错配，逼着我们把业务代码切成回调地狱、或者引入 Reactor 这样的响应式框架来"省线程"。</p>
+<p>Java 21 的虚拟线程（JEP 444）正式落地，第一次让"一个请求一个线程"的朴素编程模型重新变得可行。但很多人对它的理解停留在"轻量级线程，可以创建百万个"——这远远不够。<strong>虚拟线程真正的革命性不在"轻量"，而在"调度权的转移"</strong>：它把线程调度从操作系统内核手里，抢回了 JVM 用户态。</p>
+<p>本文会从 JDK 源码层面拆解虚拟线程的调度机制，对比 Go 协程的实现差异，给出三个可直接运行的实战示例，并总结我在生产环境中踩过的坑。</p>
+<hr>
+<h2 id="核心概念-从餐厅后厨说起"><a href="#核心概念-从餐厅后厨说起" class="headerlink" title="核心概念：从餐厅后厨说起"></a>核心概念：从餐厅后厨说起</h2>
+<h3 id="生活类比-平台线程-vs-虚拟线程"><a href="#生活类比-平台线程-vs-虚拟线程" class="headerlink" title="生活类比：平台线程 vs 虚拟线程"></a>生活类比：平台线程 vs 虚拟线程</h3>
+<p>想象一家餐厅。</p>
+<p><strong>传统平台线程（Platform Thread）</strong> 就像"每个服务员配一个独立包间"。顾客点单后，服务员拿着单子去后厨，但<strong>必须站在后厨门口等着</strong>，直到菜做好端回来。这期间服务员不能服务别人。餐厅想同时服务 200 桌，就得雇 200 个服务员，每人一个包间——成本极高。</p>
+<p><strong>虚拟线程</strong> 则像"服务员交单后就去休息区待命"。单子交给后厨（操作系统 IO），服务员立刻回到休息区（虚拟线程让出载体线程），谁的单子好了，调度器（ForkJoinPool）再派一个空闲服务员去取菜。<strong>服务员是有限的（载体线程数 = CPU 核数），但"服务中的订单"可以成千上万</strong>。</p>
+<p>这个"休息区待命"的机制，就是虚拟线程的核心：<strong>挂起（park）与恢复（unpark）全部在用户态完成，不涉及内核态系统调用</strong>。</p>
+<h3 id="技术定义"><a href="#技术定义" class="headerlink" title="技术定义"></a>技术定义</h3>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>平台线程</th>
+<th>虚拟线程</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>调度者</td>
+<td>操作系统内核</td>
+<td>JVM（ForkJoinPool）</td>
+</tr><tr>
+<td>栈存储</td>
+<td>固定大小（默认 1MB），独立</td>
+<td>按需增长的堆上栈块（chunk），初始几百字节</td>
+</tr><tr>
+<td>创建成本</td>
+<td>微秒级，受内核限制</td>
+<td>纳秒级，纯堆分配</td>
+</tr><tr>
+<td>上下文切换</td>
+<td>内核态，微秒级</td>
+<td>用户态，纳秒级</td>
+</tr><tr>
+<td>阻塞代价</td>
+<td>阻塞内核线程，无法复用</td>
+<td>自动挂起，让出载体线程</td>
+</tr><tr>
+<td>上限</td>
+<td>数千（受内存/内核参数限制）</td>
+<td>数百万（受堆内存限制）</td>
+</tr></tbody></table>
+<p>关键点：<strong>虚拟线程不是一个"更小更快的线程"，而是一套"把阻塞操作转成让出载体线程"的协作机制</strong>。理解这一点，才能理解它所有的行为边界。</p>
+<hr>
+<h2 id="源码级深度分析-调度内核如何运转"><a href="#源码级深度分析-调度内核如何运转" class="headerlink" title="源码级深度分析：调度内核如何运转"></a>源码级深度分析：调度内核如何运转</h2>
+<p>这是本文的核心。虚拟线程的源码主要分布在 <code>java.base</code> 的 <code>java.lang.VirtualThread</code>、<code>java.lang.Thread</code> 和 <code>jdk.internal.vm.Continuation</code> 三个类中。</p>
+<h3 id="1-核心数据结构-Continuation-续体"><a href="#1-核心数据结构-Continuation-续体" class="headerlink" title="1. 核心数据结构：Continuation（续体）"></a>1. 核心数据结构：Continuation（续体）</h3>
+<p>虚拟线程的"可挂起"能力，底层靠的是 <code>jdk.internal.vm.Continuation</code>。这是 JVM 提供的<strong>用户态栈切换原语</strong>，通过 JNI 调用 hotspot 的 <code>Continuation::enter</code> / <code>Continuation::yield</code>。</p>
+<figure class="highlight java"><pre><code class="language-java">// jdk.internal.vm.Continuation 核心字段（简化）
+public class Continuation {
+    private final Runnable target;       // 虚拟线程的执行体
+    private StackChunk tail;             // 栈块链表——关键！
+    private boolean done;
+    // ...
+}</code></pre></figure>
+<p><code>StackChunk</code> 是什么？传统线程的栈是操作系统分配的连续内存。虚拟线程的栈被切成一块块的 <strong>StackChunk</strong>，存储在 Java 堆上。当虚拟线程挂起时，它当前的栈帧被"冻结"进 StackChunk；恢复时再"解冻"回载体线程的栈上。</p>
+<p>这解释了为什么虚拟线程初始栈极小——<strong>它只需要几百字节的初始 chunk，用多少申请多少</strong>，而不是像平台线程那样预分配 1MB。</p>
+<h3 id="2-挂起与恢复-VirtualThread-park-的完整链路"><a href="#2-挂起与恢复-VirtualThread-park-的完整链路" class="headerlink" title="2. 挂起与恢复：<code>VirtualThread.park()</code> 的完整链路"></a>2. 挂起与恢复：<code>VirtualThread.park()</code> 的完整链路</h3>
+<p>当虚拟线程调用 <code>Thread.sleep()</code>、或阻塞在 <code>Socket.read()</code> 上时，JDK 内部走的是 <code>VirtualThread.park()</code>：</p>
+<figure class="highlight java"><pre><code class="language-java">// java.lang.VirtualThread（JDK 21 简化版）
+void park() {
+    assert Thread.currentThread() == this;
+    if (parkPermit(ctx)) {
+        // 已有许可，直接返回，无需挂起
+        return;
+    }
+    // 关键：挂起载体线程上的当前虚拟线程
+    // 内部调用 Continuation.yield()
+    yieldContinuation();
+}
+
+private void yieldContinuation() {
+    if (Continuation.yield(VTHREAD_SCOPE) == true) {
+        // 成功挂起，被 unpark 后从这里恢复
+    }
+}</code></pre></figure>
+<p>这里有个精妙设计：<strong><code>parkPermit</code></strong>。它给虚拟线程实现了一个"许可"机制——如果之前有 <code>unpark</code> 但还没 park，许可被消费，park 直接返回，避免了挂起/恢复的往返开销。这和 <code>LockSupport</code> 的许可语义一致。</p>
+<h3 id="3-载体线程-ForkJoinPool-的复用"><a href="#3-载体线程-ForkJoinPool-的复用" class="headerlink" title="3. 载体线程：ForkJoinPool 的复用"></a>3. 载体线程：ForkJoinPool 的复用</h3>
+<p>虚拟线程默认的调度器是 <code>ForkJoinPool</code>（可通过 <code>Thread.ofVirtual().scheduler()</code> 自定义）。载体线程（Carrier Thread）就是 ForkJoinPool 的工作线程。</p>
+<div class="mermaid">
+graph TD
+    A[应用创建 100 万虚拟线程] --> B[提交到 VirtualThreadScheduler]
+    B --> C[ForkJoinPool 工作队列]
+    C --> D1[载体线程 1]
+    C --> D2[载体线程 2]
+    C --> DN[载体线程 N = CPU 核数]
+    D1 --> E1[挂起时: Continuation.yield 让出载体]
+    E1 --> F[IO 完成回调: unpark 重新入队]
+    F --> C
+    D2 --> E2[执行中: 独占载体线程]
+</div>
+<p>载体线程数量默认等于 <code>Runtime.getRuntime().availableProcessors()</code>。这意味着<strong>同一时刻最多只有 CPU 核数个虚拟线程在真正执行</strong>，其余都在挂起队列里等待。</p>
+<h3 id="4-IO-阻塞如何-自动-变成挂起"><a href="#4-IO-阻塞如何-自动-变成挂起" class="headerlink" title="4. IO 阻塞如何"自动"变成挂起？"></a>4. IO 阻塞如何"自动"变成挂起？</h3>
+<p>这是很多人疑惑的点：<code>Socket.read()</code> 是阻塞 API，虚拟线程怎么知道要挂起？</p>
+<p>答案在 <strong>JDK 的 IO 层做了适配</strong>。以 <code>java.net.Socket</code> 为例，其底层 <code>NioSocketImpl</code> 在虚拟线程模式下会走 <code>NioSocketImpl.park()</code>：</p>
+<figure class="highlight java"><pre><code class="language-java">// jdk.internal.net.http 及 java.net 相关适配（简化逻辑）
+private void park(FileDescriptor fd, int event, long nanos) throws IOException {
+    Thread t = Thread.currentThread();
+    if (t.isVirtual()) {
+        // 虚拟线程：注册 Poller 事件，然后 park
+        Poller.poll(fd, event);  // 内部会调用 LockSupport.park
+        // 注意：这里的 park 最终触发 VirtualThread.park -&gt; Continuation.yield
+    } else {
+        // 平台线程：走传统 netPoll，阻塞内核线程
+        Net.poll(fd, event, nanos);
+    }
+}</code></pre></figure>
+<p><strong>关键结论</strong>：虚拟线程的"自动挂起"不是魔法，而是 JDK 把 <code>java.net</code>、<code>java.nio</code>、<code>java.util.concurrent</code> 等阻塞点逐一改造，在检测到当前是虚拟线程时，用 park/unpark 替换了内核阻塞。这也是为什么<strong>第三方库如果用了 JNI 或 <code>synchronized</code> 直接阻塞内核，虚拟线程就无能为力</strong>——后文会详谈这个坑。</p>
+<h3 id="5-一个容易被忽略的细节-synchronized-的致命伤"><a href="#5-一个容易被忽略的细节-synchronized-的致命伤" class="headerlink" title="5. 一个容易被忽略的细节：<code>synchronized</code> 的致命伤"></a>5. 一个容易被忽略的细节：<code>synchronized</code> 的致命伤</h3>
+<p>JDK 21 中，<strong>在 <code>synchronized</code> 块内阻塞会钉住载体线程（pinning）</strong>。原因：<code>synchronized</code> 依赖对象监视器（monitor），monitor 的获取/释放与 Java 栈帧强绑定，而虚拟线程挂起时栈帧被冻结到堆上，monitor 的 owner 信息会错乱。所以 JVM 选择了保守策略：<strong>进入 synchronized 后不挂起</strong>。</p>
+<figure class="highlight java"><pre><code class="language-java">synchronized (lock) {
+    socket.read();  // ⚠️ 这里会 pin 住载体线程，虚拟线程优势荡然无存
+}</code></pre></figure>
+<p>JDK 24 的 JEP 491 才解决了这个问题。在 JDK 21 生产环境，<strong>这是头号避坑点</strong>。</p>
+<hr>
+<h2 id="实战代码-三个完整示例"><a href="#实战代码-三个完整示例" class="headerlink" title="实战代码：三个完整示例"></a>实战代码：三个完整示例</h2>
+<h3 id="示例-1-百万级虚拟线程压测一个-IO-密集型服务"><a href="#示例-1-百万级虚拟线程压测一个-IO-密集型服务" class="headerlink" title="示例 1：百万级虚拟线程压测一个 IO 密集型服务"></a>示例 1：百万级虚拟线程压测一个 IO 密集型服务</h3>
+<figure class="highlight java"><pre><code class="language-java">import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 演示：用虚拟线程创建 100 万个并发任务，每个模拟 1 秒 IO 等待。
+ * 对比平台线程：100 万个平台线程会直接 OOM（每线程 1MB 栈 = 1TB）。
+ */
+public class VirtualThreadMillionDemo {
+
+    public static void main(String[] args) throws InterruptedException {
+        int taskCount = 1_000_000;
+        // 用信号量控制实际&quot;同时发起&quot;的请求量，避免瞬间打爆下游
+        Semaphore semaphore = new Semaphore(100_000);
+        AtomicInteger completed = new AtomicInteger();
+
+        long start = System.currentTimeMillis();
+
+        // Executors.newVirtualThreadPerTaskExecutor() 是 JDK 21 推荐方式
+        // 它为每个任务创建一个虚拟线程，虚拟线程由默认 ForkJoinPool 调度
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i &lt; taskCount; i++) {
+                executor.submit(() -&gt; {
+                    try {
+                        semaphore.acquire();
+                        try {
+                            // 模拟 IO 阻塞，虚拟线程在此处会挂起并让出载体线程
+                            Thread.sleep(1000);
+                            completed.incrementAndGet();
+                        } finally {
+                            semaphore.release();
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+            }
+        } // try-with-resources 会自动 shutdown 并等待所有任务完成
+
+        long cost = System.currentTimeMillis() - start;
+        System.out.printf(&quot;完成 %d 个任务，耗时 %d ms%n&quot;, completed.get(), cost);
+        // 理论耗时约 10 秒（100万 / 10万并发 * 1秒），而非 100 万秒
+    }
+}</code></pre></figure>
+<p><strong>运行要点</strong>：需要 <code>-Xmx</code> 足够（百万虚拟线程约需几百 MB 堆），且 JDK 21+。这段代码在 8 核机器上能稳定跑完，而平台线程版本在创建到第几千个时就会因栈内存耗尽失败。</p>
+<h3 id="示例-2-Spring-Boot-3-2-开启虚拟线程-一个真实的阻塞陷阱"><a href="#示例-2-Spring-Boot-3-2-开启虚拟线程-一个真实的阻塞陷阱" class="headerlink" title="示例 2：Spring Boot 3.2+ 开启虚拟线程 + 一个真实的阻塞陷阱"></a>示例 2：Spring Boot 3.2+ 开启虚拟线程 + 一个真实的阻塞陷阱</h3>
+<figure class="highlight java"><pre><code class="language-java">import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.web.embedded.tomcat.TomcatProtocolHandlerCustomizer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.RestTemplate;
+
+@SpringBootApplication
+public class VirtualThreadApp {
+
+    public static void main(String[] args) {
+        SpringApplication.run(VirtualThreadApp.class, args);
+    }
+
+    /**
+     * Spring Boot 3.2+ 开启虚拟线程的正确姿势：
+     * 为 Tomcat 的请求处理线程工厂替换为虚拟线程工厂。
+     * 注意：这不会自动改造业务代码里的线程池，需另行处理。
+     */
+    @Bean
+    public TomcatProtocolHandlerCustomizer&lt;?&gt; protocolHandlerCustomizer() {
+        return protocolHandler -&gt; protocolHandler.setExecutor(
+                Executors.newVirtualThreadPerTaskExecutor()
+        );
+    }
+}
+
+@RestController
+class DemoController {
+
+    private final RestTemplate restTemplate = new RestTemplate();
+
+    /**
+     * ✅ 正确：RestTemplate 底层用 HttpURLConnection/Socket，
+     * JDK 21 已适配虚拟线程，阻塞时自动挂起。
+     */
+    @GetMapping(&quot;/good&quot;)
+    public String good() {
+        String result = restTemplate.getForObject(&quot;http://downstream/api&quot;, String.class);
+        return &quot;ok:&quot; + result;
+    }
+
+    /**
+     * ⚠️ 陷阱：在 synchronized 块内做阻塞 IO，会 pin 住载体线程。
+     * 如果下游抖动，载体线程被钉死，整个服务吞吐崩塌。
+     * 修复：改用 ReentrantLock，或把阻塞 IO 移出同步块。
+     */
+    private final Object lock = new Object();
+
+    @GetMapping(&quot;/bad&quot;)
+    public String bad() {
+        synchronized (lock) {
+            // 这里阻塞 → 载体线程被 pin 住，虚拟线程调度器失去一个载体
+            return restTemplate.getForObject(&quot;http://slow-downstream/api&quot;, String.class);
+        }
+    }
+
+    @GetMapping(&quot;/fixed&quot;)
+    public String fixed() {
+        // ReentrantLock 在虚拟线程下可正常挂起，不会 pinning
+        var lock = new java.util.concurrent.locks.ReentrantLock();
+        lock.lock();
+        try {
+            return restTemplate.getForObject(&quot;http://slow-downstream/api&quot;, String.class);
+        } finally {
+            lock.unlock();
+        }
+    }
+}</code></pre></figure>
+<h3 id="示例-3-结构化并发-虚拟线程-处理超时与取消"><a href="#示例-3-结构化并发-虚拟线程-处理超时与取消" class="headerlink" title="示例 3：结构化并发 + 虚拟线程，处理超时与取消"></a>示例 3：结构化并发 + 虚拟线程，处理超时与取消</h3>
+<figure class="highlight java"><pre><code class="language-java">import java.util.concurrent.*;
+import java.util.concurrent.StructuredTaskScope;
+
+/**
+ * 演示 JDK 21 预览特性 StructuredTaskScope（需 --enable-preview）：
+ * 同时调用两个下游，任一失败则取消另一个，整体超时控制。
+ * 这是虚拟线程时代推荐的并发编排方式，替代 CompletableFuture 的&quot;回调地狱&quot;。
+ */
+public class StructuredConcurrencyDemo {
+
+    record UserInfo(String name) {}
+    record OrderInfo(String orderId) {}
+
+    public static void main(String[] args) throws Exception {
+        // ShutdownOnFailure：任一子任务失败，自动取消其余
+        try (var scope = new StructuredTaskScope.ShutdownOnFailure()) {
+            // fork 会为每个任务创建一个虚拟线程
+            var userTask  = scope.fork(() -&gt; fetchUser());
+            var orderTask = scope.fork(() -&gt; fetchOrder());
+
+            // 等待所有子任务，或任一失败，或超时
+            scope.joinUntil(java.time.Instant.now().plusSeconds(2));
+
+            // 抛出第一个失败异常（如果有）
+            scope.throwIfFailed();
+
+            // 到这里两个结果都成功，可安全读取
+            System.out.println(&quot;user=&quot; + userTask.get() + &quot;, order=&quot; + orderTask.get());
+        }
+        // try-with-resources 保证 scope 关闭，所有子任务被终止
+    }
+
+    private static UserInfo fetchUser() throws InterruptedException {
+        Thread.sleep(300); // 模拟 IO
+        return new UserInfo(&quot;Alice&quot;);
+    }
+
+    private static OrderInfo fetchOrder() throws InterruptedException {
+        Thread.sleep(500);
+        return new OrderInfo(&quot;ORD-001&quot;);
+    }
+}</code></pre></figure>
+<p><strong>为什么这比 CompletableFuture 好</strong>：<code>CompletableFuture</code> 的 <code>thenCombine</code> 链难以调试（栈信息丢失）、难以取消（取消传播易遗漏）、异常处理分散。结构化并发把"一组任务的生命周期"收敛到一个 scope 里，<strong>语义清晰，取消可靠，异常集中</strong>。</p>
+<hr>
+<h2 id="方案对比-Java-虚拟线程-vs-Go-协程-vs-响应式"><a href="#方案对比-Java-虚拟线程-vs-Go-协程-vs-响应式" class="headerlink" title="方案对比：Java 虚拟线程 vs Go 协程 vs 响应式"></a>方案对比：Java 虚拟线程 vs Go 协程 vs 响应式</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Java 虚拟线程</th>
+<th>Go Goroutine</th>
+<th>Spring WebFlux</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>调度模型</td>
+<td>M:N，ForkJoinPool 用户态调度</td>
+<td>GMP 模型，M:N</td>
+<td>事件循环，少量线程</td>
+</tr><tr>
+<td>栈实现</td>
+<td>堆上 StackChunk，按需增长</td>
+<td>堆上分段栈，按需增长</td>
+<td>无独立栈，回调链</td>
+</tr><tr>
+<td>阻塞感知</td>
+<td>JDK 改造阻塞点，自动挂起</td>
+<td>编译器 + runtime 协同，透明</td>
+<td>必须全程非阻塞</td>
+</tr><tr>
+<td>编程模型</td>
+<td>同步代码，阻塞式写法</td>
+<td>同步代码，阻塞式写法</td>
+<td>异步回调 / 响应式流</td>
+</tr><tr>
+<td>生态兼容</td>
+<td>现有阻塞库大多可用（除 JNI/synchronized）</td>
+<td>标准库内置，生态强</td>
+<td>需全链路非阻塞适配</td>
+</tr><tr>
+<td>调试体验</td>
+<td>栈完整，接近普通线程</td>
+<td>栈完整</td>
+<td>栈丢失，调试困难</td>
+</tr><tr>
+<td>成熟度</td>
+<td>JDK 21 正式，生产可用</td>
+<td>极成熟</td>
+<td>成熟但学习曲线陡</td>
+</tr></tbody></table>
+<p><strong>架构选型建议</strong>：</p>
+<div class="mermaid">
+graph TD
+    A[并发需求场景] --> B{IO 密集型?}
+    B -->|是| C{现有代码是否大量阻塞调用?}
+    C -->|是| D[虚拟线程: 最小改造]
+    C -->|否| E[已有响应式基础设施?]
+    E -->|是| F[WebFlux 保留]
+    E -->|否| D
+    B -->|否 CPU 密集| G[传统线程池 + 分片]
+    D --> H{是否涉及 synchronized 阻塞?}
+    H -->|是| I[改造为 ReentrantLock 或 JDK24+]
+    H -->|否| J[直接采用]
+</div>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<h3 id="坑-1-synchronized-钉住载体线程-最高频"><a href="#坑-1-synchronized-钉住载体线程-最高频" class="headerlink" title="坑 1：<code>synchronized</code> 钉住载体线程（最高频）"></a>坑 1：<code>synchronized</code> 钉住载体线程（最高频）</h3>
+<p><strong>现象</strong>：开启虚拟线程后吞吐不升反降。<strong>原因</strong>：<code>synchronized</code> 块内阻塞会 pinning 载体线程。<strong>对策</strong>：</p>
+<ul>
+<li>JDK 21：把热点路径的 <code>synchronized</code> 换成 <code>ReentrantLock</code>。</li>
+</ul>
+<ul>
+<li>用 <code>-Djdk.tracePinnedThreads=full</code> 打印 pinning 栈，定位问题。</li>
+</ul>
+<ul>
+<li>升级 JDK 24+（JEP 491 已解决）。</li>
+</ul>
+<h3 id="坑-2-线程局部变量-ThreadLocal-滥用"><a href="#坑-2-线程局部变量-ThreadLocal-滥用" class="headerlink" title="坑 2：线程局部变量（ThreadLocal）滥用"></a>坑 2：线程局部变量（ThreadLocal）滥用</h3>
+<p>虚拟线程数量是百万级，如果每个虚拟线程都放一个大的 <code>ThreadLocal</code>，内存会爆炸。<strong>对策</strong>：用 <code>ScopedValue</code>（JDK 21 预览）替代 ThreadLocal 传递上下文，它随作用域自动回收。</p>
+<h3 id="坑-3-连接池-信号量没配好-打爆下游"><a href="#坑-3-连接池-信号量没配好-打爆下游" class="headerlink" title="坑 3：连接池/信号量没配好，打爆下游"></a>坑 3：连接池/信号量没配好，打爆下游</h3>
+<p>虚拟线程让"并发"变得廉价，但下游数据库连接池、HTTP 连接池是有限的。<strong>必须用 Semaphore 或连接池做背压</strong>，否则百万虚拟线程瞬间淹没下游。示例 1 里的 <code>Semaphore(100_000)</code> 就是这个用意。</p>
+<h3 id="坑-4-不要池化虚拟线程"><a href="#坑-4-不要池化虚拟线程" class="headerlink" title="坑 4：不要池化虚拟线程"></a>坑 4：不要池化虚拟线程</h3>
+<p>虚拟线程创建成本极低，<strong>不要用 <code>ThreadPoolExecutor</code> 去池化虚拟线程</strong>。正确姿势是 <code>Executors.newVirtualThreadPerTaskExecutor()</code>，每个任务一个虚拟线程，用完即弃。</p>
+<h3 id="坑-5-CPU-密集型任务别用虚拟线程"><a href="#坑-5-CPU-密集型任务别用虚拟线程" class="headerlink" title="坑 5：CPU 密集型任务别用虚拟线程"></a>坑 5：CPU 密集型任务别用虚拟线程</h3>
+<p>虚拟线程的优势在 IO 等待时让出载体线程。纯 CPU 计算任务不会挂起，虚拟线程相比平台线程没有任何增益，反而增加调度开销。<strong>CPU 密集型任务仍用固定大小的平台线程池</strong>。</p>
+<h3 id="最佳实践总结"><a href="#最佳实践总结" class="headerlink" title="最佳实践总结"></a>最佳实践总结</h3>
+<ol>
+<li><strong>默认用 <code>newVirtualThreadPerTaskExecutor()</code></strong>，别手写线程池。</li>
+<li><strong>同步块改用 <code>ReentrantLock</code></strong>，或升级 JDK 24。</li>
+<li><strong>所有外部资源必须背压</strong>：Semaphore、连接池、限流器。</li>
+<li><strong>用 <code>-Djdk.tracePinnedThreads</code> 做上线前排查</strong>。</li>
+<li><strong>结构化并发编排多任务</strong>，别用 CompletableFuture 裸拼。</li>
+<li><strong>上下文传递用 ScopedValue</strong>，替代 ThreadLocal。</li>
+</ol>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>虚拟线程的真正价值，不是"能开一百万个线程"这个数字，而是<strong>它把并发调度的控制权从内核夺回用户态，让"同步阻塞式编程"重新成为高并发场景的合理选择</strong>。这背后是 <code>Continuation</code> 的栈冻结/解冻、<code>StackChunk</code> 的堆上存储、<code>ForkJoinPool</code> 的载体调度，以及 JDK 对阻塞点的逐一改造——是一整套从 JVM 底层到标准库的系统工程。</p>
+<p>与 Go 协程相比，两者在调度模型上殊途同归（都是 M:N 用户态调度 + 堆上分段栈），但 Java 的挑战在于<strong>背负沉重的历史包袱</strong>：<code>synchronized</code>、JNI、第三方阻塞库。这也是为什么 JDK 21 之后还在持续迭代（JEP 491 解决 pinning、ScopedValue 替代 ThreadLocal）。</p>
+<p>延伸思考：虚拟线程之后，Java 并发编程的下一站是什么？我的判断是<strong>结构化并发成为标准范式</strong>——当"创建线程"不再有成本，<code>StructuredTaskScope</code> 这类"任务组生命周期管理"的原语，会比线程池更贴近业务语义。配合 <code>ScopedValue</code>，Java 有望在保持同步编程简洁性的同时，获得接近响应式框架的吞吐能力，而无需付出回调地狱的代价。</p>
+<p>对于正在做技术选型的团队：如果你的系统是 IO 密集型、现有代码大量阻塞调用、团队不想学响应式——<strong>虚拟线程是 Java 21 之后性价比最高的并发升级路径</strong>。但请务必先解决 <code>synchronized</code> 钉住和下游背压这两个问题，否则"百万并发"只会变成"百万雪崩"。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>

@@ -909,6 +909,13 @@
       "subtopic": "K8s 多集群管理：Karmada 与 Federation",
       "date": "2026-12-25",
       "url": "/2026/12/26/从调度器源码看 Karmada 与 Federation：多集群编排的两种哲学与落地选型/"
+    },
+    {
+      "title": "百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野",
+      "category": "java",
+      "subtopic": "虚拟线程与协程：Java 21 并发编程新范式",
+      "date": "2026-12-26",
+      "url": "/2026/12/27/百万并发不是梦：拆解 Java 21 虚拟线程的调度内核，兼谈与 Go 协程的本质分野/"
     }
   ],
   "used_subtopics": {
@@ -1101,6 +1108,7 @@
     "gRPC + Python 构建高性能微服务通信": "cca6ede07b8540100a92d39bbce90f9ab02de055f96e48b14af00dbcbb3ac6a3",
     "密码学基础：对称加密、非对称加密与哈希算法": "139d426371fed8c72e7f5c0383c0743af976a4e279482d13364df072b0435928",
     "大模型评估：从基准测试到 LLM-as-Judge": "1aa2d8c90a3c55b675b9aaf37aad605fed08e7ef19f0ab0fa917ad18d212165c",
-    "K8s 多集群管理：Karmada 与 Federation": "08461c181bc85864eceebfacf3ec9ef1d56a18fbc03637271edaa8de81c11b7e"
+    "K8s 多集群管理：Karmada 与 Federation": "08461c181bc85864eceebfacf3ec9ef1d56a18fbc03637271edaa8de81c11b7e",
+    "虚拟线程与协程：Java 21 并发编程新范式": "565ff9a5567fb2237bf6b270c55552c6afac91b6bad9b934739a61646895176b"
   }
 }
