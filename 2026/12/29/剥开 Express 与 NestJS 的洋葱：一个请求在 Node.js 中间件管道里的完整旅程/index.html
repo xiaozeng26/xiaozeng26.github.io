@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程 | 小曾博客</title>
+  <meta name="description" content="剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程 引言 凌晨两点，线上告警响了：某个核心接口的 P99 延迟从 80ms 飙到 900ms。翻日志，业务代码没改，数据库也没抖。最后定位到一行刚合并的代码——一个\"顺手加上\"的 app.use(express.json({ limit: '50mb' }))，被放在了全局最前面。50MB 的请求体解析">
+  <meta name="keywords" content="frontend,vue,react,typescript,javascript,nodejs">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程">
+  <meta name="twitter:description" content="剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程 引言 凌晨两点，线上告警响了：某个核心接口的 P99 延迟从 80ms 飙到 900ms。翻日志，业务代码没改，数据库也没抖。最后定位到一行刚合并的代码——一个\"顺手加上\"的 app.use(express.json({ limit: '50mb' }))，被放在了全局最前面。50MB 的请求体解析">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8699">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程 引言 凌晨两点，线上告警响了：某个核心接口的 P99 延迟从 80ms 飙到 900ms。翻日志，业务代码没改，数据库也没抖。最后定位到一行刚合并的代码——一个\"顺手加上\"的 app.use(express.json({ limit: '50mb' }))，被放在了全局最前面。50MB 的请求体解析">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8699">
+  <meta property="article:published_time" content="2026-12-29T05:48:48.000Z">
+  <meta property="article:modified_time" content="2026-12-29T05:48:48.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#剥开-Express-与-NestJS-的洋葱-一个请求在-Node-js-中间件管道里的完整旅程"><span class="toc-text">剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-中间件到底是什么"><span class="toc-text">核心概念：中间件到底是什么</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#从-函数签名-说起"><span class="toc-text">从"函数签名"说起</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#NestJS-的管道-分层职责"><span class="toc-text">NestJS 的管道：分层职责</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#洋葱模型-vs-管道模型"><span class="toc-text">洋葱模型 vs 管道模型</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码深度分析"><span class="toc-text">源码深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#Express-Router-如何-模拟-管道"><span class="toc-text">Express：Router 如何"模拟"管道</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#NestJS-在-Express-之上-编译-执行管道"><span class="toc-text">NestJS：在 Express 之上"编译"执行管道</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例一-手写一个-Express-风格的中间件引擎"><span class="toc-text">示例一：手写一个 Express 风格的中间件引擎</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例二-NestJS-中的分层管道-写一个-请求耗时-响应包装-拦截器"><span class="toc-text">示例二：NestJS 中的分层管道，写一个"请求耗时 + 响应包装"拦截器</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例三-Express-中的-洋葱化-改造-用-express-async-errors-手写响应包装"><span class="toc-text">express-async-errors + 手写响应包装">示例三：Express 中的"洋葱化"改造——用 express-async-errors + 手写响应包装</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比"><span class="toc-text">方案对比</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-1-中间件顺序就是性能生死线"><span class="toc-text">坑 1：中间件顺序就是性能生死线</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-2-错误处理中间件必须-4-个参数"><span class="toc-text">坑 2：错误处理中间件必须 4 个参数</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-3-NestJS-里-Guard-拿不到-Pipe-转换后的参数"><span class="toc-text">坑 3：NestJS 里 Guard 拿不到 Pipe 转换后的参数</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-4-Interceptor-里的-RxJS-流不要忘记返回"><span class="toc-text">坑 4：Interceptor 里的 RxJS 流不要忘记返回</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-5-Express-5-的迁移注意点"><span class="toc-text">坑 5：Express 5 的迁移注意点</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#最佳实践清单"><span class="toc-text">最佳实践清单</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8699)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2026-12-29"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2026-12-29</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2026-12-29"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2026-12-29</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">frontend</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="剥开-Express-与-NestJS-的洋葱-一个请求在-Node-js-中间件管道里的完整旅程"><a href="#剥开-Express-与-NestJS-的洋葱-一个请求在-Node-js-中间件管道里的完整旅程" class="headerlink" title="剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程"></a>剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>凌晨两点，线上告警响了：某个核心接口的 P99 延迟从 80ms 飙到 900ms。翻日志，业务代码没改，数据库也没抖。最后定位到一行刚合并的代码——一个"顺手加上"的 <code>app.use(express.json({ limit: '50mb' }))</code>，被放在了全局最前面。50MB 的请求体解析开销，加上一个没做短路判断的鉴权中间件，让所有请求都在这条管道里排队。</p>
+<p>这就是中间件机制的典型陷阱：<strong>它看起来像一排简单的函数，实际上是一条决定性能、安全性和可维护性的执行管道</strong>。很多同学用 Express 写了三年接口，却说不清 <code>next()</code> 背后到底发生了什么；用 NestJS 写了三年模块，却不知道 <code>Guard</code>、<code>Interceptor</code>、<code>Pipe</code> 在底层是怎么被串起来的。</p>
+<p>这篇文章我想做一件事：把 Express 和 NestJS 的中间件机制拆到源码级别，看看一个 HTTP 请求从进入进程到写出响应，究竟穿过了哪些层。我们会看到 Express 的 <code>Router</code> 如何用一层层嵌套的函数数组模拟出"洋葱"，以及 NestJS 如何在这个"过于自由"的洋葱外面，套上一层基于依赖注入和元数据的强约束框架。</p>
+<p>生活化类比先给一个：<strong>Express 的中间件就像一家开放式厨房的传菜窗口</strong>——谁都能往窗口里塞一道工序，切菜、摆盘、加辣、打包，顺序全靠厨师自觉；而 <strong>NestJS 的中间件管道更像一条标准化的流水线</strong>，从安检（Guard）、预处理（Interceptor）、质检（Pipe）到成品包装（Interceptor）都有固定工位，原材料（依赖）由中央仓库（DI 容器）按配方配送。自由与规范，是理解这两套机制的第一把钥匙。</p>
+<hr>
+<h2 id="核心概念-中间件到底是什么"><a href="#核心概念-中间件到底是什么" class="headerlink" title="核心概念：中间件到底是什么"></a>核心概念：中间件到底是什么</h2>
+<h3 id="从-函数签名-说起"><a href="#从-函数签名-说起" class="headerlink" title="从"函数签名"说起"></a>从"函数签名"说起</h3>
+<p>Express 对中间件的定义极其朴素：</p>
+<figure class="highlight js"><pre><code class="language-js">function middleware(req, res, next) { /* ... */ }</code></pre></figure>
+<p>三个参数，一个 <code>next</code>。<code>next</code> 是一个回调，调用它表示"我这一环处理完了，请把控制权交给下一环"。不调用 <code>next</code>，管道就停在这里——这就是"短路"。这套设计源自 Connect 框架，核心思想是<strong>用函数组合（composition）表达请求处理流程</strong>。</p>
+<p>类比一下：<code>next()</code> 就像餐厅里服务员把菜单递给下一位同事。你可以选择"我处理完了，递给下一位"，也可以"这道菜我直接端出去，不用再往下传了"（短路），甚至"我发现客人点了不存在的菜，直接告诉他，流程终止"（错误处理）。</p>
+<h3 id="NestJS-的管道-分层职责"><a href="#NestJS-的管道-分层职责" class="headerlink" title="NestJS 的管道：分层职责"></a>NestJS 的管道：分层职责</h3>
+<p>NestJS 并没有抛弃中间件，而是把它放在了一个更大的执行上下文里。一个请求进入 NestJS 应用，大致会经过这些层：</p>
+<div class="mermaid">
+graph TD
+    A[HTTP 请求] --> B[Express/Fastify 中间件层]
+    B --> C[路由匹配 Router]
+    C --> D[全局/控制器/路由 Guards]
+    D --> E[Interceptors 前置逻辑]
+    E --> F[Pipes 参数转换与校验]
+    F --> G[Controller 方法执行]
+    G --> H[Interceptors 后置逻辑]
+    H --> I[Exception Filters 异常处理]
+    I --> J[HTTP 响应]
+    D -.鉴权失败.-> I
+    F -.校验失败.-> I
+</div>
+<p>这张图揭示了 NestJS 的设计哲学：<strong>把"横切关注点"拆成有明确语义的独立层</strong>。Guard 只负责"能不能进"，Pipe 只负责"参数合不合法"，Interceptor 负责"前后都能动手的增强"（比如计时、缓存、响应包装），Filter 负责"出错了怎么兜底"。每一层都有清晰的输入输出契约，也都有对应的官方装饰器。</p>
+<h3 id="洋葱模型-vs-管道模型"><a href="#洋葱模型-vs-管道模型" class="headerlink" title="洋葱模型 vs 管道模型"></a>洋葱模型 vs 管道模型</h3>
+<p>Express 的中间件是<strong>线性执行 + 可短路</strong>的，典型是"洋葱"的简化版——实际上 Express 层面并没有"进入时和离开时各执行一次"的对称性，真正的洋葱模型出现在 Koa（<code>async (ctx, next)</code> 里 <code>await next()</code> 前后都能写代码）。NestJS 的 Interceptor 借鉴了 Koa 的思路，用 RxJS 的 <code>pipe</code> 和 <code>tap</code>/<code>map</code> 实现了前后对称的增强能力。</p>
+<p>所以准确说：<strong>Express 是"线性责任链"，NestJS 是"责任链 + 洋葱"的混合体</strong>。这个区别决定了它们各自的能力边界。</p>
+<hr>
+<h2 id="源码深度分析"><a href="#源码深度分析" class="headerlink" title="源码深度分析"></a>源码深度分析</h2>
+<h3 id="Express-Router-如何-模拟-管道"><a href="#Express-Router-如何-模拟-管道" class="headerlink" title="Express：Router 如何"模拟"管道"></a>Express：Router 如何"模拟"管道</h3>
+<p>Express 4 的核心在 <code>lib/router/index.js</code>。关键数据结构是 <code>Layer</code> 和 <code>Router</code> 的 <code>stack</code> 数组。</p>
+<figure class="highlight js"><pre><code class="language-js">// lib/router/layer.js（简化）
+function Layer(path, options, fn) {
+  this.handle = fn;              // 中间件函数本身
+  this.name = fn.name || &#x27;&lt;anonymous&gt;&#x27;;
+  this.regexp = pathRegexp(path, this.keys = [], options); // 路径正则
+}
+
+Layer.prototype.handle_request = function handle(req, res, next) {
+  var fn = this.handle;
+  if (fn.length &gt; 3) {
+    // 参数超过 3 个，不是普通中间件（是错误处理中间件），跳过
+    return next();
+  }
+  try {
+    fn(req, res, next);
+  } catch (err) {
+    next(err);   // 同步异常直接转成 next(err)
+  }
+};</code></pre></figure>
+<p>注意这段代码里两个细节，都是面试常问但很少有人真正读过源码的：</p>
+<p><strong>第一，<code>fn.length > 3</code> 的判断。</strong> Express 通过函数声明的参数个数来区分普通中间件 <code>(req, res, next)</code> 和错误处理中间件 <code>(err, req, res, next)</code>。这是一个非常"JavaScript 式"的技巧——靠 <code>Function.length</code> 做运行时判断。它的副作用是：如果你用 <code>(...args)</code> 或默认参数 <code>(req, res, next = noop)</code>，<code>length</code> 会变成 0，中间的 <code>next</code> 就失效了，这是极高频的坑。</p>
+<p><strong>第二，<code>try/catch</code> 只捕获同步异常。</strong> 如果中间件里写了 <code>await someAsync()</code> 但没 <code>try/catch</code>，异常会变成 unhandled rejection，不会自动进 <code>next(err)</code>。这是 Express 4 最著名的痛点，也是为什么社区普遍推荐 <code>express-async-errors</code> 或干脆迁移到 Express 5（原生支持 async 中间件的异常捕获）。</p>
+<p>再看 <code>Router.prototype.handle</code> 的核心循环（简化逻辑）：</p>
+<figure class="highlight js"><pre><code class="language-js">Router.prototype.handle = function handle(req, res, out) {
+  var idx = 0;
+  var stack = this.stack;
+
+  function next(err) {
+    // 1. 到达栈底
+    if (idx &gt;= stack.length) {
+      setImmediate(out, err);   // 交还给上层 Router
+      return;
+    }
+
+    var layer = stack[idx++];
+    var match;
+
+    // 2. 路径匹配
+    try {
+      match = layer.match(req.url);
+    } catch (e) {
+      return next(e);
+    }
+    if (!match) return next(err);   // 不匹配，继续找下一个
+
+    // 3. 根据是否有 err 决定调用请求处理还是错误处理
+    if (err) {
+      layer.handle_error(err, req, res, next);
+    } else {
+      layer.handle_request(req, res, next);
+    }
+  }
+
+  next();  // 启动循环
+};</code></pre></figure>
+<p>这段代码是整个 Express 的"心脏"，值得逐行品味：</p>
+<ul>
+<li><strong><code>idx</code> 是闭包变量</strong>，每次调用 <code>next</code> 都会递增，所以同一个请求的中间件是<strong>顺序消费</strong>的，不会回头。</li>
+</ul>
+<ul>
+<li><strong><code>setImmediate(out, err)</code></strong> 是一个精妙的设计。当当前 Router 的栈耗尽时，它不直接调用 <code>out</code>，而是用 <code>setImmediate</code> 异步交还。这避免了深层同步递归导致的栈溢出——想象有 50 个子 Router 嵌套，同步调用会直接把调用栈打爆。</li>
+</ul>
+<ul>
+<li><strong><code>next(err)</code> 在错误路径上会跳过所有普通中间件</strong>，只匹配 <code>fn.length === 4</code> 的错误处理器。这就是为什么错误处理中间件必须<strong>声明 4 个参数</strong>，少一个都不会被调用。</li>
+</ul>
+<p>还有一个容易被忽略的点：<strong>Express 的中间件是"按注册顺序"执行的，且没有内置的并行能力</strong>。<code>app.use</code> 是按调用顺序 push 到 <code>stack</code> 的。这就导致一个常见性能反模式：把最慢的中间件放在最前面，所有请求都得先过它。前面引言里那个 50MB <code>express.json()</code> 的坑，本质就是这个。</p>
+<h3 id="NestJS-在-Express-之上-编译-执行管道"><a href="#NestJS-在-Express-之上-编译-执行管道" class="headerlink" title="NestJS：在 Express 之上"编译"执行管道"></a>NestJS：在 Express 之上"编译"执行管道</h3>
+<p>NestJS 更复杂，因为它要处理依赖注入、模块作用域和元数据。核心在 <code>packages/core/router/router-execution-context.js</code> 的 <code>create</code> 方法。它会为每个路由生成一个"执行上下文"，把 Guard、Pipe、Interceptor 串成一个函数。</p>
+<p>NestJS 的执行链大致是（简化后的逻辑）：</p>
+<figure class="highlight js"><pre><code class="language-js">// 概念性还原，非逐行源码
+async function create(instance, callback, module) {
+  const guards = this.createGuardsFn(guards, instance, callback);
+  const interceptors = this.createInterceptorsFn(interceptors, instance, callback);
+  const pipes = this.createPipesFn(pipes, paramsOptions);
+  const handler = this.createHandlerFn(instance, callback, module);
+
+  return async (req, res, next) =&gt; {
+    // 1. Guards 先行，返回 false 或抛异常则中断
+    const canActivate = await guards(req, res);
+    if (!canActivate) throw new ForbiddenException();
+
+    // 2. Interceptors 包裹整个执行
+    return interceptors.execute(async () =&gt; {
+      // 3. Pipes 转换参数
+      const args = await pipes.transform(req);
+      // 4. 执行 Controller 方法
+      return handler(...args);
+    });
+  };
+}</code></pre></figure>
+<p>注意 <code>interceptors.execute(...)</code> 这一层：NestJS 用 RxJS 的 <code>Observable</code> 来实现拦截器的"洋葱"语义。每个 Interceptor 的 <code>intercept(context, next)</code> 里调用 <code>next.handle()</code> 得到下游的 Observable，然后可以用 <code>pipe(tap(...))</code> 在下游执行前后插入逻辑。这比 Express 的线性模型多了一层"返回路径"的能力——比如你可以在 <code>tap</code> 里拿到 controller 的返回值并对它做二次加工，再用 <code>map</code> 改写最终响应。</p>
+<p><strong>这就是为什么 NestJS 的 Interceptor 能做"响应统一包装"而 Express 中间件做起来很别扭</strong>：Express 中间件想改响应体，得 monkey-patch <code>res.json</code>；NestJS 直接在 Observable 流上 <code>map</code> 就行。</p>
+<p>一个关键的源码级事实：<strong>NestJS 的 Guard 是"同步语义、异步实现"的</strong>。<code>canActivate</code> 返回 <code>boolean | Promise<boolean> | Observable<boolean></code>，框架内部统一 <code>await</code> 掉。这意味着 Guard 里可以做异步鉴权（查 Redis、调鉴权服务），而 Express 里做异步鉴权必须手动 <code>try/catch</code> 并正确调用 <code>next</code>。</p>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<h3 id="示例一-手写一个-Express-风格的中间件引擎"><a href="#示例一-手写一个-Express-风格的中间件引擎" class="headerlink" title="示例一：手写一个 Express 风格的中间件引擎"></a>示例一：手写一个 Express 风格的中间件引擎</h3>
+<p>理解原理最好的方式是造一个。这个迷你引擎复刻了 Express 的核心：<code>Layer</code>、<code>stack</code>、<code>next</code> 闭包递增、错误中间件的 <code>length === 4</code> 判断。</p>
+<figure class="highlight js"><pre><code class="language-js">// mini-express.js —— 一个约 80 行的中间件引擎，演示 Express 核心原理
+const http = require(&#x27;http&#x27;);
+
+class Layer {
+  constructor(path, fn) {
+    this.path = path;
+    this.fn = fn;
+    this.isErrorHandler = fn.length === 4; // 靠参数个数区分错误处理器
+  }
+
+  match(url) {
+    // 简化版路径匹配：支持前缀匹配，实际 Express 用 path-to-regexp
+    if (this.path === &#x27;/&#x27;) return true;
+    return url.startsWith(this.path);
+  }
+
+  handle(req, res, next) {
+    if (this.isErrorHandler) {
+      // 普通流程里跳过错误处理器
+      return next();
+    }
+    try {
+      const ret = this.fn(req, res, next);
+      // 关键：若返回 Promise 且 reject，手动转 next(err)
+      // 这是 Express 4 缺失的能力，这里补上
+      if (ret &amp;&amp; typeof ret.then === &#x27;function&#x27;) {
+        ret.catch(next);
+      }
+    } catch (err) {
+      next(err); // 同步异常转 next(err)
+    }
+  }
+
+  handleError(err, req, res, next) {
+    if (!this.isErrorHandler) return next(err); // 非错误处理器，继续传递错误
+    try {
+      const ret = this.fn(err, req, res, next);
+      if (ret &amp;&amp; typeof ret.then === &#x27;function&#x27;) {
+        ret.catch(next);
+      }
+    } catch (e) {
+      next(e);
+    }
+  }
+}
+
+class MiniExpress {
+  constructor() {
+    this.stack = [];
+  }
+
+  use(pathOrFn, fn) {
+    if (typeof pathOrFn === &#x27;function&#x27;) {
+      this.stack.push(new Layer(&#x27;/&#x27;, pathOrFn));
+    } else {
+      this.stack.push(new Layer(pathOrFn, fn));
+    }
+  }
+
+  handle(req, res) {
+    let idx = 0;
+    const stack = this.stack;
+
+    // 闭包递增的 next，是 Express 顺序消费的核心
+    const next = (err) =&gt; {
+      if (idx &gt;= stack.length) {
+        // 栈底：没人处理了
+        if (err) {
+          res.statusCode = 500;
+          res.end(`Unhandled error: ${err.message}`);
+        } else {
+          res.statusCode = 404;
+          res.end(&#x27;Not Found&#x27;);
+        }
+        return;
+      }
+      const layer = stack[idx++];
+      if (!layer.match(req.url)) return next(err);
+
+      if (err) {
+        layer.handleError(err, req, res, next);
+      } else {
+        layer.handle(req, res, next);
+      }
+    };
+
+    next(); // 启动管道
+  }
+
+  listen(port, cb) {
+    const server = http.createServer((req, res) =&gt; this.handle(req, res));
+    server.listen(port, cb);
+  }
+}
+
+// ---------- 使用示例 ----------
+const app = new MiniExpress();
+
+// 1. 日志中间件（同步）
+app.use((req, res, next) =&gt; {
+  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+  next();
+});
+
+// 2. 异步鉴权中间件（演示 async 异常被捕获到 next）
+app.use(async (req, res, next) =&gt; {
+  if (req.url === &#x27;/admin&#x27;) {
+    // 模拟异步校验失败
+    await new Promise((r) =&gt; setTimeout(r, 10));
+    throw new Error(&#x27;Forbidden: admin only&#x27;); // 会被 handle 捕获并 next(err)
+  }
+  next();
+});
+
+// 3. 路由处理
+app.use(&#x27;/hello&#x27;, (req, res) =&gt; {
+  res.end(&#x27;Hello from middleware pipeline!&#x27;);
+});
+
+// 4. 错误处理中间件（必须 4 个参数！）
+app.use((err, req, res, next) =&gt; {
+  console.error(&#x27;Caught error:&#x27;, err.message);
+  res.statusCode = 500;
+  res.end(`Error handled: ${err.message}`);
+});
+
+app.listen(3000, () =&gt; console.log(&#x27;mini-express on :3000&#x27;));</code></pre></figure>
+<p>这个示例刻意暴露了几个 Express 的真实行为：错误处理器必须 4 个参数、异步异常的捕获需要手动补、栈底兜底逻辑。</p>
+<h3 id="示例二-NestJS-中的分层管道-写一个-请求耗时-响应包装-拦截器"><a href="#示例二-NestJS-中的分层管道-写一个-请求耗时-响应包装-拦截器" class="headerlink" title="示例二：NestJS 中的分层管道，写一个"请求耗时 + 响应包装"拦截器"></a>示例二：NestJS 中的分层管道，写一个"请求耗时 + 响应包装"拦截器</h3>
+<p>这个示例展示 NestJS 的洋葱语义——在 <code>next.handle()</code> 前后都能插手，这是 Express 中间件做不到的优雅。</p>
+<figure class="highlight ts"><pre><code class="language-ts">// timing.interceptor.ts
+import {
+  Injectable,
+  NestInterceptor,
+  ExecutionContext,
+  CallHandler,
+} from &#x27;@nestjs/common&#x27;;
+import { Observable } from &#x27;rxjs&#x27;;
+import { tap, map } from &#x27;rxjs/operators&#x27;;
+
+@Injectable()
+export class TimingInterceptor implements NestInterceptor {
+  intercept(context: ExecutionContext, next: CallHandler): Observable&lt;any&gt; {
+    const start = Date.now();
+    const req = context.switchToHttp().getRequest();
+
+    // 前置逻辑：next.handle() 之前
+    console.log(`--&gt; ${req.method} ${req.url} start`);
+
+    return next.handle().pipe(
+      // map 改写响应体：这是 Express 中间件难以做到的
+      map((data) =&gt; ({
+        code: 0,
+        data,
+        traceId: req.headers[&#x27;x-trace-id&#x27;] ?? &#x27;unknown&#x27;,
+      })),
+      // tap 做副作用：后置逻辑
+      tap(() =&gt; {
+        const cost = Date.now() - start;
+        console.log(`&lt;-- ${req.method} ${req.url} done in ${cost}ms`);
+      }),
+    );
+  }
+}</code></pre></figure>
+<figure class="highlight ts"><pre><code class="language-ts">// validation.pipe.ts —— 演示 Pipe 的职责边界：只做参数转换/校验
+import { PipeTransform, Injectable, BadRequestException } from &#x27;@nestjs/common&#x27;;
+
+@Injectable()
+export class PositiveIntPipe implements PipeTransform&lt;string, number&gt; {
+  transform(value: string): number {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n &lt;= 0) {
+      // 抛出异常会被 ExceptionFilter 捕获，转成 400
+      throw new BadRequestException(`Invalid id: ${value}`);
+    }
+    return n;
+  }
+}</code></pre></figure>
+<figure class="highlight ts"><pre><code class="language-ts">// users.controller.ts —— 组合使用
+import { Controller, Get, Param, UseInterceptors, UseGuards } from &#x27;@nestjs/common&#x27;;
+import { TimingInterceptor } from &#x27;./timing.interceptor&#x27;;
+import { PositiveIntPipe } from &#x27;./validation.pipe&#x27;;
+import { AuthGuard } from &#x27;./auth.guard&#x27;;
+
+@Controller(&#x27;users&#x27;)
+@UseInterceptors(TimingInterceptor) // 拦截器作用于整个控制器
+export class UsersController {
+  @Get(&#x27;:id&#x27;)
+  @UseGuards(AuthGuard) // Guard 只负责鉴权
+  async findOne(@Param(&#x27;id&#x27;, PositiveIntPipe) id: number) {
+    // id 已被 Pipe 转成 number，非法值在到达这里前就已抛 400
+    return { id, name: `user-${id}` };
+  }
+}</code></pre></figure>
+<p>执行顺序是：<code>AuthGuard</code>（能不能进）→ <code>TimingInterceptor</code> 前置 → <code>PositiveIntPipe</code>（参数合不合法）→ controller → <code>TimingInterceptor</code> 后置 <code>map</code>/<code>tap</code>。这个顺序是 NestJS 源码里 <code>create</code> 方法写死的，理解了它，你就知道"为什么 Guard 里拿不到 Pipe 转换后的参数"——因为 Guard 在 Pipe 之前。</p>
+<h3 id="示例三-Express-中的-洋葱化-改造-用-express-async-errors-手写响应包装"><a href="#示例三-Express-中的-洋葱化-改造-用-express-async-errors-手写响应包装" class="headerlink" title="示例三：Express 中的"洋葱化"改造——用 <code>express-async-errors</code> + 手写响应包装"></a>示例三：Express 中的"洋葱化"改造——用 <code>express-async-errors</code> + 手写响应包装</h3>
+<p>很多团队不想迁移到 NestJS，但想要洋葱能力。这个示例展示如何在 Express 里实现类似的"前后增强"，并解决异步异常这个老大难。</p>
+<figure class="highlight js"><pre><code class="language-js">// app.js
+require(&#x27;express-async-errors&#x27;); // 关键：让 async 中间件的异常自动进 error handler
+const express = require(&#x27;express&#x27;);
+const app = express();
+
+// 1. 请求上下文中间件：在 req 上挂载计时器和 traceId
+app.use((req, res, next) =&gt; {
+  req._startAt = process.hrtime.bigint();
+  req._traceId = req.headers[&#x27;x-trace-id&#x27;] || `t-${Date.now()}`;
+  // 用 res.on(&#x27;finish&#x27;) 实现&quot;后置逻辑&quot;，这是 Express 里模拟洋葱的常用手段
+  res.on(&#x27;finish&#x27;, () =&gt; {
+    const costMs = Number(process.hrtime.bigint() - req._startAt) / 1e6;
+    console.log(`[${req._traceId}] ${req.method} ${req.url} ${res.statusCode} ${costMs.toFixed(1)}ms`);
+  });
+  next();
+});
+
+// 2. 响应包装：monkey-patch res.json，统一响应结构
+app.use((req, res, next) =&gt; {
+  const originalJson = res.json.bind(res);
+  res.json = (body) =&gt; {
+    // 如果已经是标准结构则不重复包装
+    if (body &amp;&amp; typeof body === &#x27;object&#x27; &amp;&amp; &#x27;code&#x27; in body &amp;&amp; &#x27;data&#x27; in body) {
+      return originalJson(body);
+    }
+    return originalJson({ code: 0, data: body, traceId: req._traceId });
+  };
+  next();
+});
+
+// 3. 业务路由（async 中间件现在异常会自动进错误处理器）
+app.get(&#x27;/users/:id&#x27;, async (req, res) =&gt; {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id &lt;= 0) {
+    throw new Error(&#x27;Invalid user id&#x27;); // 自动被捕获
+  }
+  // 模拟异步 IO
+  const user = await Promise.resolve({ id, name: `user-${id}` });
+  res.json(user); // 会被包装成 { code: 0, data: {...}, traceId }
+});
+
+// 4. 兜底错误处理
+app.use((err, req, res, next) =&gt; {
+  res.status(500).json({ code: 500, message: err.message, traceId: req._traceId });
+});
+
+app.listen(3000, () =&gt; console.log(&#x27;express app on :3000&#x27;));</code></pre></figure>
+<p>这段代码里有两个值得划重点的工程技巧：</p>
+<p><strong><code>res.on('finish')</code> 是 Express 里实现"后置逻辑"的正解</strong>。你没法像 Koa/NestJS 那样在 <code>next()</code> 后面写代码（因为 Express 的中间件不 <code>await</code> 下游完成），但监听响应结束事件可以拿到最终的耗时和状态码。</p>
+<p><strong>monkey-patch <code>res.json</code> 是有代价的</strong>。它侵入性强、容易和第三方中间件冲突、且对 <code>res.send</code>/<code>res.end</code> 无效。这正是 NestJS 用 Interceptor 替代它的动机——在框架层提供一等公民能力，而不是靠打补丁。</p>
+<hr>
+<h2 id="方案对比"><a href="#方案对比" class="headerlink" title="方案对比"></a>方案对比</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Express</th>
+<th>NestJS</th>
+<th>Koa</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>执行模型</td>
+<td>线性责任链</td>
+<td>责任链 + 洋葱（Interceptor）</td>
+<td>真洋葱（async/await）</td>
+</tr><tr>
+<td>异步异常</td>
+<td>4.x 需手动/插件，5.x 原生</td>
+<td>原生支持</td>
+<td>原生支持</td>
+</tr><tr>
+<td>横切关注点</td>
+<td>全靠 <code>app.use</code> 自觉</td>
+<td>Guard/Pipe/Interceptor/Filter 分层</td>
+<td>靠中间件约定</td>
+</tr><tr>
+<td>依赖注入</td>
+<td>无</td>
+<td>内置 DI 容器</td>
+<td>无</td>
+</tr><tr>
+<td>学习曲线</td>
+<td>极低</td>
+<td>中高</td>
+<td>低</td>
+</tr><tr>
+<td>性能开销</td>
+<td>最小</td>
+<td>中等（元数据 + DI + RxJS）</td>
+<td>小</td>
+</tr><tr>
+<td>适用场景</td>
+<td>轻量 API、BFF、快速原型</td>
+<td>中大型企业级服务、多团队协作</td>
+<td>想要洋葱但不想上重框架</td>
+</tr></tbody></table>
+<p>补充几点分析：</p>
+<p><strong>Express 的优势是"零抽象成本"</strong>。一个 <code>app.use</code> 就是一次函数调用，没有元数据反射、没有 DI 解析。在纯代理、网关、BFF 这类"逻辑简单但吞吐要求高"的场景，Express 往往比 NestJS 更合适。NestJS 的每一层抽象都要付出代价——Guard 的元数据查找、Interceptor 的 RxJS 流创建、Pipe 的参数反射，在极高频接口上会累积成可观的 CPU 开销。</p>
+<p><strong>NestJS 的优势是"约束带来的可维护性"</strong>。当团队有 30 个人、上百个接口时，"中间件顺序靠自觉"就是灾难。Guard/Pipe/Interceptor 的语义分层让每个关注点都有唯一正确的落点，代码评审时能快速判断"这段逻辑放错层了"。这种规范化的收益在大型项目里远超抽象成本。</p>
+<p><strong>Koa 是中间地带</strong>。它的洋葱模型最优雅（<code>await next()</code> 前后对称），但没有 DI 和分层语义，大型项目仍然需要自己搭一套规范。所以很多团队的实际路径是：小项目 Koa，大项目 NestJS，Express 则是"永远在场"的兜底选择。</p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<h3 id="坑-1-中间件顺序就是性能生死线"><a href="#坑-1-中间件顺序就是性能生死线" class="headerlink" title="坑 1：中间件顺序就是性能生死线"></a>坑 1：中间件顺序就是性能生死线</h3>
+<p>Express 里 <code>app.use</code> 的顺序直接决定每个请求的开销。<strong>原则是：越轻量、越能短路的中间件越往前放</strong>。典型正确顺序：</p>
+<figure class="highlight "><pre><code>请求日志（极轻） → 安全头/限流（能短路） → 鉴权（能短路） → body 解析（重） → 路由 → 错误处理（最后）</code></pre></figure>
+<p>反面教材就是引言里那个 50MB <code>express.json()</code> 放最前面——所有请求，包括被限流拒绝的、鉴权失败的，都要先付解析成本。NestJS 里同理，<strong>Guard 天然在 Pipe 之前</strong>，所以鉴权别写到 Pipe 里。</p>
+<h3 id="坑-2-错误处理中间件必须-4-个参数"><a href="#坑-2-错误处理中间件必须-4-个参数" class="headerlink" title="坑 2：错误处理中间件必须 4 个参数"></a>坑 2：错误处理中间件必须 4 个参数</h3>
+<figure class="highlight js"><pre><code class="language-js">// 错误：只有 3 个参数，永远不会被当作错误处理器
+app.use((err, req, res) =&gt; { /* 不会生效！ */ });
+
+// 正确：必须 4 个参数
+app.use((err, req, res, next) =&gt; { /* 生效 */ });</code></pre></figure>
+<p>这是 <code>fn.length === 4</code> 判断的直接后果。同理，<strong>不要给中间件用默认参数或剩余参数</strong>，会让 <code>length</code> 失真。</p>
+<h3 id="坑-3-NestJS-里-Guard-拿不到-Pipe-转换后的参数"><a href="#坑-3-NestJS-里-Guard-拿不到-Pipe-转换后的参数" class="headerlink" title="坑 3：NestJS 里 Guard 拿不到 Pipe 转换后的参数"></a>坑 3：NestJS 里 Guard 拿不到 Pipe 转换后的参数</h3>
+<p>因为 Guard 在 Pipe 之前执行。如果鉴权逻辑依赖参数类型转换（比如要拿到 <code>number</code> 类型的 <code>id</code> 才能查权限），应该在 Guard 里自己做转换，或者把鉴权下沉到 Service 层。这是很多 NestJS 新手踩的坑。</p>
+<h3 id="坑-4-Interceptor-里的-RxJS-流不要忘记返回"><a href="#坑-4-Interceptor-里的-RxJS-流不要忘记返回" class="headerlink" title="坑 4：Interceptor 里的 RxJS 流不要忘记返回"></a>坑 4：Interceptor 里的 RxJS 流不要忘记返回</h3>
+<figure class="highlight ts"><pre><code class="language-ts">// 错误：忘了 return，下游不会执行
+intercept(ctx, next) {
+  next.handle().pipe(tap(...)); // 没 return，controller 不会被执行！
+}
+
+// 正确
+intercept(ctx, next) {
+  return next.handle().pipe(tap(...));
+}</code></pre></figure>
+<h3 id="坑-5-Express-5-的迁移注意点"><a href="#坑-5-Express-5-的迁移注意点" class="headerlink" title="坑 5：Express 5 的迁移注意点"></a>坑 5：Express 5 的迁移注意点</h3>
+<p>Express 5 原生支持 async 中间件的异常捕获，<code>path-to-regexp</code> 也升级了（<code>*</code> 通配符语法变了，<code>/:id?</code> 的语义有调整）。迁移时最需要检查的是<strong>路由通配符和错误处理中间件的 <code>next(err)</code> 行为</strong>。</p>
+<h3 id="最佳实践清单"><a href="#最佳实践清单" class="headerlink" title="最佳实践清单"></a>最佳实践清单</h3>
+<ol>
+<li><strong>Express 项目必装 <code>express-async-errors</code></strong>（或迁到 5.x），否则异步异常就是定时炸弹。</li>
+<li><strong>响应包装用 <code>res.on('finish')</code> 而非 monkey-patch</strong>，除非你确定没有第三方中间件冲突。</li>
+<li><strong>NestJS 的横切逻辑按语义分层</strong>：鉴权 Guard、校验 Pipe、增强 Interceptor、兜底 Filter，别混。</li>
+<li><strong>中间件里做重 IO 前先想清楚"能不能短路"</strong>，能短路的放前面。</li>
+<li><strong>为中间件写单元测试</strong>：用 <code>supertest</code> 测管道顺序，用 <code>jest</code> mock <code>next</code> 测短路逻辑。</li>
+</ol>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到最初的问题：Express 和 NestJS 的中间件机制，本质是<strong>同一个思想（函数组合表达请求流程）在两种工程哲学下的不同演化</strong>。</p>
+<p>Express 选择了极简：一个 <code>stack</code> 数组、一个闭包递增的 <code>next</code>、一个 <code>fn.length === 4</code> 的约定，就把责任链跑通了。它的代价是自由——顺序靠自觉、异步异常靠插件、响应增强靠打补丁。这套设计在轻量场景下无可替代，但规模一上来就暴露短板。</p>
+<p>NestJS 选择了规范：在 Express 之上叠加 DI 容器、元数据反射和 RxJS 流，把横切关注点拆成 Guard/Pipe/Interceptor/Filter 四层，用框架强制约束执行顺序和职责边界。它的代价是抽象成本和性能开销，换来的是大型团队的可维护性。</p>
+<p>如果你只记一件事，请记住：<strong>中间件不是"顺序执行的一排函数"，而是一条有方向、可短路、有错误传播语义的执行管道</strong>。理解 <code>next</code> 的闭包递增、错误中间件的参数个数约定、NestJS 分层执行顺序这三件事，你就跨过了"会用"到"懂原理"的分水岭。</p>
+<p>延伸思考：当你的服务需要跨语言、跨进程的中间件能力时，这套"函数管道"模型会如何演进？gRPC 的 Interceptor、Service Mesh 的 Envoy Filter、乃至 API Gateway 的插件机制，本质上都是同一条管道的不同尺度实现。理解了这一层，你会发现中间件思想远远超出 Node.js 本身——它是分布式系统里"请求处理流程可编程化"的通用语言。</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2026 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>

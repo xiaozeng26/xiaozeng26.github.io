@@ -1,5 +1,24 @@
 [
  {
+  "title": "剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程",
+  "url": "/2026/12/29/%E5%89%A5%E5%BC%80%20Express%20%E4%B8%8E%20NestJS%20%E7%9A%84%E6%B4%8B%E8%91%B1%EF%BC%9A%E4%B8%80%E4%B8%AA%E8%AF%B7%E6%B1%82%E5%9C%A8%20Node.js%20%E4%B8%AD%E9%97%B4%E4%BB%B6%E7%AE%A1%E9%81%93%E9%87%8C%E7%9A%84%E5%AE%8C%E6%95%B4%E6%97%85%E7%A8%8B/",
+  "date": "2026-12-29",
+  "year": 2026,
+  "month": 12,
+  "day": 29,
+  "category": "frontend",
+  "tags": [
+   "frontend",
+   "vue",
+   "react",
+   "typescript",
+   "javascript",
+   "nodejs"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=8699",
+  "excerpt": "引言 凌晨两点，线上告警响了：某个核心接口的 P99 延迟从 80ms 飙到 900ms。翻日志，业务代码没改，数据库也没抖。最后定位到一行刚合并的代码——一个\\"
+ },
+ {
   "title": "别急着用 unsafe：Go 反射与 unsafe 包的边界，藏在 runtime 的这几行源码里",
   "url": "/2026/12/28/%E5%88%AB%E6%80%A5%E7%9D%80%E7%94%A8%20unsafe%EF%BC%9AGo%20%E5%8F%8D%E5%B0%84%E4%B8%8E%20unsafe%20%E5%8C%85%E7%9A%84%E8%BE%B9%E7%95%8C%EF%BC%8C%E8%97%8F%E5%9C%A8%20runtime%20%E7%9A%84%E8%BF%99%E5%87%A0%E8%A1%8C%E6%BA%90%E7%A0%81%E9%87%8C/",
   "date": "2026-12-28",
