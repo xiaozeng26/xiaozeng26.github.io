@@ -930,6 +930,13 @@
       "subtopic": "Node.js 服务端：Express、NestJS 与中间件机制",
       "date": "2026-12-28",
       "url": "/2026/12/29/剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程/"
+    },
+    {
+      "title": "Agent 黑盒困境：从 LangSmith 与 LangFuse 的源码设计，看透 LLM 全链路追踪的本质",
+      "category": "ai-agent",
+      "subtopic": "Agent 的可观测性：LangSmith/LangFuse 全链路追踪",
+      "date": "2026-12-29",
+      "url": "/2026/12/30/Agent 黑盒困境：从 LangSmith 与 LangFuse 的源码设计，看透 LLM 全链路追踪的本质/"
     }
   ],
   "used_subtopics": {
@@ -1125,6 +1132,7 @@
     "K8s 多集群管理：Karmada 与 Federation": "08461c181bc85864eceebfacf3ec9ef1d56a18fbc03637271edaa8de81c11b7e",
     "虚拟线程与协程：Java 21 并发编程新范式": "565ff9a5567fb2237bf6b270c55552c6afac91b6bad9b934739a61646895176b",
     "Go 反射机制与 unsafe 包的使用边界": "d03946234b1f70a9c415c863e154c86a7b417888ae4df579c4c1050afac284e9",
-    "Node.js 服务端：Express、NestJS 与中间件机制": "845432a0beb0ce7ad40d31d3e7aee37c64db10daf2491d7985aa072863a951f7"
+    "Node.js 服务端：Express、NestJS 与中间件机制": "845432a0beb0ce7ad40d31d3e7aee37c64db10daf2491d7985aa072863a951f7",
+    "Agent 的可观测性：LangSmith/LangFuse 全链路追踪": "1377322c7f5e1169e5feabae7422d7859a737b30a039a6df96e00b9fed05e543"
   }
 }

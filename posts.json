@@ -1,5 +1,26 @@
 [
  {
+  "title": "Agent 黑盒困境：从 LangSmith 与 LangFuse 的源码设计，看透 LLM 全链路追踪的本质",
+  "url": "/2026/12/30/Agent%20%E9%BB%91%E7%9B%92%E5%9B%B0%E5%A2%83%EF%BC%9A%E4%BB%8E%20LangSmith%20%E4%B8%8E%20LangFuse%20%E7%9A%84%E6%BA%90%E7%A0%81%E8%AE%BE%E8%AE%A1%EF%BC%8C%E7%9C%8B%E9%80%8F%20LLM%20%E5%85%A8%E9%93%BE%E8%B7%AF%E8%BF%BD%E8%B8%AA%E7%9A%84%E6%9C%AC%E8%B4%A8/",
+  "date": "2026-12-30",
+  "year": 2026,
+  "month": 12,
+  "day": 30,
+  "category": "ai-agent",
+  "tags": [
+   "ai",
+   "agent",
+   "llm",
+   "langchain",
+   "langgraph",
+   "multi-agent",
+   "mcp",
+   "autogen"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=416",
+  "excerpt": "引言：当你的 Agent 开始\\"
+ },
+ {
   "title": "剥开 Express 与 NestJS 的洋葱：一个请求在 Node.js 中间件管道里的完整旅程",
   "url": "/2026/12/29/%E5%89%A5%E5%BC%80%20Express%20%E4%B8%8E%20NestJS%20%E7%9A%84%E6%B4%8B%E8%91%B1%EF%BC%9A%E4%B8%80%E4%B8%AA%E8%AF%B7%E6%B1%82%E5%9C%A8%20Node.js%20%E4%B8%AD%E9%97%B4%E4%BB%B6%E7%AE%A1%E9%81%93%E9%87%8C%E7%9A%84%E5%AE%8C%E6%95%B4%E6%97%85%E7%A8%8B/",
   "date": "2026-12-29",
