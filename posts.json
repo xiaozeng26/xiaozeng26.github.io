@@ -1,5 +1,23 @@
 [
  {
+  "title": "从 500 个 Pod 到 3 个：Knative 如何用 Activator 与 Token Bucket 驯服 Serverless 冷启动",
+  "url": "/2026/12/31/%E4%BB%8E%20500%20%E4%B8%AA%20Pod%20%E5%88%B0%203%20%E4%B8%AA%EF%BC%9AKnative%20%E5%A6%82%E4%BD%95%E7%94%A8%20Activator%20%E4%B8%8E%20Token%20Bucket%20%E9%A9%AF%E6%9C%8D%20Serverless%20%E5%86%B7%E5%90%AF%E5%8A%A8/",
+  "date": "2026-12-31",
+  "year": 2026,
+  "month": 12,
+  "day": 31,
+  "category": "cloud-native",
+  "tags": [
+   "Docker",
+   "kubernetes",
+   "cloud-native",
+   "devops",
+   "container"
+  ],
+  "cover": "https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=1607",
+  "excerpt": "引言：一个让值班工程师失眠的凌晨告警 凌晨三点，告警群炸了。 一个日均请求量不到 200 的内部报表服务，在 Kubernetes 集群里常年挂着 500 个 Pod 副本。原因很简单：两年前上线时为了\\"
+ },
+ {
   "title": "Agent 黑盒困境：从 LangSmith 与 LangFuse 的源码设计，看透 LLM 全链路追踪的本质",
   "url": "/2026/12/30/Agent%20%E9%BB%91%E7%9B%92%E5%9B%B0%E5%A2%83%EF%BC%9A%E4%BB%8E%20LangSmith%20%E4%B8%8E%20LangFuse%20%E7%9A%84%E6%BA%90%E7%A0%81%E8%AE%BE%E8%AE%A1%EF%BC%8C%E7%9C%8B%E9%80%8F%20LLM%20%E5%85%A8%E9%93%BE%E8%B7%AF%E8%BF%BD%E8%B8%AA%E7%9A%84%E6%9C%AC%E8%B4%A8/",
   "date": "2026-12-30",
