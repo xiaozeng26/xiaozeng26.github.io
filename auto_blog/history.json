@@ -944,6 +944,13 @@
       "subtopic": "Serverless 与 Knative：事件驱动弹性伸缩",
       "date": "2026-12-30",
       "url": "/2026/12/31/从 500 个 Pod 到 3 个：Knative 如何用 Activator 与 Token Bucket 驯服 Serverless 冷启动/"
+    },
+    {
+      "title": "别等故障来教你：把混沌工程做成\"可控火灾演习\"的完整方法论",
+      "category": "architecture",
+      "subtopic": "系统稳定性建设：混沌工程与容灾演练",
+      "date": "2026-12-31",
+      "url": "/2027/01/01/别等故障来教你：把混沌工程做成-可控火灾演习-的完整方法论/"
     }
   ],
   "used_subtopics": {
@@ -1141,6 +1148,7 @@
     "Go 反射机制与 unsafe 包的使用边界": "d03946234b1f70a9c415c863e154c86a7b417888ae4df579c4c1050afac284e9",
     "Node.js 服务端：Express、NestJS 与中间件机制": "845432a0beb0ce7ad40d31d3e7aee37c64db10daf2491d7985aa072863a951f7",
     "Agent 的可观测性：LangSmith/LangFuse 全链路追踪": "1377322c7f5e1169e5feabae7422d7859a737b30a039a6df96e00b9fed05e543",
-    "Serverless 与 Knative：事件驱动弹性伸缩": "d04a88e73b3ccd1c2ed6528438eab3000144bd6b55e2e2f35e1709ddf3077253"
+    "Serverless 与 Knative：事件驱动弹性伸缩": "d04a88e73b3ccd1c2ed6528438eab3000144bd6b55e2e2f35e1709ddf3077253",
+    "系统稳定性建设：混沌工程与容灾演练": "d503d7380f4059d92692385316ba7b628b9ddd48787b7f1b46d932cf6252d2a0"
   }
 }
