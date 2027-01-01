@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地 | 小曾博客</title>
+  <meta name="description" content="别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地 引言 先说一个真实场景。 2025 年底，我们团队在做一个企业级的智能运维助手。用户输入一句“帮我查一下昨天订单服务 P99 延迟超过 2 秒的时间段，顺便看看那段时间有没有发布记录”，模型需要做三件事：查监控、查发布系统、把两个结果做时间轴对齐。我们一开始的做法很朴素——把监控 API 的文档塞进 ">
+  <meta name="keywords" content="ai,machine-learning,deep-learning,llm,langchain,langgraph,rag">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地">
+  <meta name="twitter:description" content="别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地 引言 先说一个真实场景。 2025 年底，我们团队在做一个企业级的智能运维助手。用户输入一句“帮我查一下昨天订单服务 P99 延迟超过 2 秒的时间段，顺便看看那段时间有没有发布记录”，模型需要做三件事：查监控、查发布系统、把两个结果做时间轴对齐。我们一开始的做法很朴素——把监控 API 的文档塞进 ">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4835">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地 引言 先说一个真实场景。 2025 年底，我们团队在做一个企业级的智能运维助手。用户输入一句“帮我查一下昨天订单服务 P99 延迟超过 2 秒的时间段，顺便看看那段时间有没有发布记录”，模型需要做三件事：查监控、查发布系统、把两个结果做时间轴对齐。我们一开始的做法很朴素——把监控 API 的文档塞进 ">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4835">
+  <meta property="article:published_time" content="2027-01-02T03:14:47.000Z">
+  <meta property="article:modified_time" content="2027-01-02T03:14:47.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别让大模型-赤手空拳-上阵-从源码级拆解-Function-Calling-的协议设计与工程落地"><span class="toc-text">别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#一-核心概念-模型是-点菜员-不是-厨师"><span class="toc-text">一、核心概念：模型是“点菜员”，不是“厨师”</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-1-生活化类比"><span class="toc-text">1.1 生活化类比</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-2-技术定义"><span class="toc-text">1.2 技术定义</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#二-源码级深度分析"><span class="toc-text">二、源码级深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-1-协议层-三家厂商的-tool-call-长什么样"><span class="toc-text">2.1 协议层：三家厂商的 tool call 长什么样</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-2-模型层-模型是怎么-学会-输出-tool-call-的"><span class="toc-text">2.2 模型层：模型是怎么“学会”输出 tool_call 的</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-3-工程层-LangGraph-ToolNode-源码拆解"><span class="toc-text">ToolNode 源码拆解">2.3 工程层：LangGraph ToolNode 源码拆解</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-4-一个容易被忽略的细节-tool-choice-与强制调用"><span class="toc-text">tool_choice 与强制调用">2.4 一个容易被忽略的细节：tool_choice 与强制调用</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#三-实战代码-三个完整可运行示例"><span class="toc-text">三、实战代码：三个完整可运行示例</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例一-从零实现一个最小-Function-Calling-运行时-不依赖-LangChain"><span class="toc-text">示例一：从零实现一个最小 Function Calling 运行时（不依赖 LangChain）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例二-用-LangChain-Pydantic-做声明式工具-带复杂校验"><span class="toc-text">示例二：用 LangChain + Pydantic 做声明式工具（带复杂校验）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例三-LangGraph-状态机-并行工具调用-条件路由"><span class="toc-text">示例三：LangGraph 状态机 + 并行工具调用 + 条件路由</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#四-方案对比-三种-Function-Calling-实现路径"><span class="toc-text">四、方案对比：三种 Function Calling 实现路径</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#业界其他方案速览"><span class="toc-text">业界其他方案速览</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#五-最佳实践与避坑指南"><span class="toc-text">五、最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#5-1-工具设计-description-是给模型看的决策依据"><span class="toc-text">5.1 工具设计：description 是给模型看的决策依据</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#5-2-参数校验-三层防御"><span class="toc-text">5.2 参数校验：三层防御</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#5-3-错误回填-让模型成为-异常处理器"><span class="toc-text">5.3 错误回填：让模型成为“异常处理器”</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#5-4-循环控制-必须有硬上限"><span class="toc-text">5.4 循环控制：必须有硬上限</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#5-5-并行调用的配对"><span class="toc-text">5.5 并行调用的配对</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#5-6-安全-工具是攻击面"><span class="toc-text">5.6 安全：工具是攻击面</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4835)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2027-01-02"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2027-01-02</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2027-01-02"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2027-01-02</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">ai-ml</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别让大模型-赤手空拳-上阵-从源码级拆解-Function-Calling-的协议设计与工程落地"><a href="#别让大模型-赤手空拳-上阵-从源码级拆解-Function-Calling-的协议设计与工程落地" class="headerlink" title="别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地"></a>别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>先说一个真实场景。</p>
+<p>2025 年底，我们团队在做一个企业级的智能运维助手。用户输入一句“帮我查一下昨天订单服务 P99 延迟超过 2 秒的时间段，顺便看看那段时间有没有发布记录”，模型需要做三件事：查监控、查发布系统、把两个结果做时间轴对齐。我们一开始的做法很朴素——把监控 API 的文档塞进 System Prompt，让模型直接输出一段 JSON，然后我们 <code>json.loads</code> 解析。上线三天，线上报警：解析失败率 12%，模型时不时在 JSON 前后加一句“好的，我来帮你查询”，或者在字段里塞注释。</p>
+<p>这不是 Prompt 工程的问题，这是<strong>协议缺失</strong>的问题。</p>
+<p>Function Calling（后来 OpenAI 在 2024 年改称 Tool Calling，但社区仍习惯叫 Function Calling）本质上解决的就是这件事：<strong>给模型规定一套结构化的“说话方式”，让它能可靠地表达“我需要调用哪个工具、传什么参数”，而不是靠自由文本碰运气</strong>。</p>
+<p>但这篇文章不打算停在“怎么调 API”的层面。我们要往下挖三层：</p>
+<ol>
+<li><strong>协议层</strong>：OpenAI / Anthropic / Gemini 三家的 tool call 协议到底长什么样，为什么设计成这样；</li>
+<li><strong>模型层</strong>：模型是怎么“学会”输出 tool call 的？训练数据长什么样？为什么说它本质上是“受约束的文本生成”而不是真的“调用”；</li>
+<li><strong>工程层</strong>：LangChain / LangGraph 的 <code>ToolNode</code> 源码是怎么做参数校验、错误回传、并行调度的，以及生产环境踩过的坑。</li>
+</ol>
+<p>一句话总结本文观点：<strong>Function Calling 不是一个 API 特性，而是一套“模型 ↔ 运行时”的双向契约协议，模型只负责生成意图的结构化表达，真正的执行、校验、重试、鉴权全在运行时侧——把这条边界划清楚，是工程落地的分水岭。</strong></p>
+<hr>
+<h2 id="一-核心概念-模型是-点菜员-不是-厨师"><a href="#一-核心概念-模型是-点菜员-不是-厨师" class="headerlink" title="一、核心概念：模型是“点菜员”，不是“厨师”"></a>一、核心概念：模型是“点菜员”，不是“厨师”</h2>
+<h3 id="1-1-生活化类比"><a href="#1-1-生活化类比" class="headerlink" title="1.1 生活化类比"></a>1.1 生活化类比</h3>
+<p>想象一家餐厅。</p>
+<ul>
+<li><strong>模型</strong>是前台点菜员。他能听懂顾客各种模糊的表达（“来点清淡的、不要香菜”），但他<strong>不能进后厨</strong>，也不能碰灶台。</li>
+</ul>
+<ul>
+<li><strong>工具（Tool）</strong>是后厨的各个档口：凉菜档、热炒档、汤品档。每个档口有固定的<strong>菜单格式</strong>——你要点凉菜，必须说清楚“菜名 + 份量 + 是否加辣”。</li>
+</ul>
+<ul>
+<li><strong>Function Calling 协议</strong>就是点菜员和后厨之间的<strong>点菜单</strong>。点菜员不能喊“随便来个凉菜”，他必须按格子填：<code>{"dish": "拍黄瓜", "portion": "大份", "spicy": false}</code>。</li>
+</ul>
+<ul>
+<li><strong>运行时（Runtime）</strong>是传菜员 + 后厨调度。他负责：检查点菜单有没有填错（参数校验）、把单子送到正确档口（路由执行）、如果档口说“拍黄瓜卖完了”（工具报错），把这句话<strong>原样带回给点菜员</strong>，让点菜员重新跟顾客确认（错误回传 + 下一轮推理）。</li>
+</ul>
+<p>这个类比里最关键的一点是：<strong>点菜员从头到尾没有做过一道菜</strong>。模型输出 <code>tool_calls</code> 的那一刻，它的工作就结束了。真正“做菜”的是你写的 Python 函数。</p>
+<p>很多工程师的第一个误解就在这里——以为模型“调用了”函数。不，模型只是<strong>生成了一段描述“我想调用什么”的结构化文本</strong>。这个认知差，直接决定了你会不会在“为什么模型没执行我的代码”这种问题上浪费半天。</p>
+<h3 id="1-2-技术定义"><a href="#1-2-技术定义" class="headerlink" title="1.2 技术定义"></a>1.2 技术定义</h3>
+<p>Function Calling 是 LLM 的一种<strong>结构化输出能力</strong>，包含三个要素：</p>
+<ol>
+<li><strong>工具声明（Tool Schema）</strong>：以 JSON Schema 描述每个工具的名称、描述、参数结构，随请求一起传给模型；</li>
+<li><strong>调用生成（Tool Call Generation）</strong>：模型在推理时，若判断需要外部能力，则输出一个结构化的 <code>tool_calls</code> 对象，包含 <code>id</code>、<code>name</code>、<code>arguments</code>；</li>
+<li><strong>结果回填（Tool Result Injection）</strong>：运行时执行工具后，把结果以 <code>role: "tool"</code> 的消息形式回填进对话历史，触发模型的下一轮推理。</li>
+</ol>
+<div class="mermaid">
+graph TD
+    A[用户输入] --> B[组装请求<br/>messages + tools schema]
+    B --> C[LLM 推理]
+    C --> D{是否生成 tool_calls?}
+    D -- 否 --> E[直接返回文本答案]
+    D -- 是 --> F[运行时解析 tool_calls]
+    F --> G[参数校验<br/>JSON Schema Validation]
+    G -- 失败 --> H[构造错误消息回填]
+    G -- 成功 --> I[路由到对应工具函数]
+    I --> J[执行工具<br/>DB/API/计算]
+    J --> K[结果序列化为 role=tool 消息]
+    H --> L[追加到 messages]
+    K --> L
+    L --> C
+    E --> M[结束]
+</div>
+<p>注意图中的<strong>循环箭头</strong>——这是 Function Calling 与普通结构化输出的核心区别：它是一个<strong>多轮闭环</strong>，而不是一次性的格式转换。这个循环的终止条件是模型不再生成 <code>tool_calls</code>，或者达到最大迭代次数（工程上必须设这个上限，否则遇到模型“钻牛角尖”会死循环烧钱）。</p>
+<hr>
+<h2 id="二-源码级深度分析"><a href="#二-源码级深度分析" class="headerlink" title="二、源码级深度分析"></a>二、源码级深度分析</h2>
+<h3 id="2-1-协议层-三家厂商的-tool-call-长什么样"><a href="#2-1-协议层-三家厂商的-tool-call-长什么样" class="headerlink" title="2.1 协议层：三家厂商的 tool call 长什么样"></a>2.1 协议层：三家厂商的 tool call 长什么样</h3>
+<p>先看 OpenAI 的（这是事实标准，另外两家都做了兼容性对齐）：</p>
+<figure class="highlight json"><pre><code class="language-json">{
+  &quot;role&quot;: &quot;assistant&quot;,
+  &quot;content&quot;: null,
+  &quot;tool_calls&quot;: [
+    {
+      &quot;id&quot;: &quot;call_abc123&quot;,
+      &quot;type&quot;: &quot;function&quot;,
+      &quot;function&quot;: {
+        &quot;name&quot;: &quot;query_metrics&quot;,
+        &quot;arguments&quot;: &quot;{\&quot;service\&quot;:\&quot;order\&quot;,\&quot;metric\&quot;:\&quot;p99\&quot;,\&quot;start\&quot;:\&quot;2025-12-31T00:00:00Z\&quot;}&quot;
+      }
+    }
+  ]
+}</code></pre></figure>
+<p>几个细节值得注意：</p>
+<ul>
+<li><strong><code>arguments</code> 是字符串，不是对象</strong>。这是很多人第一次看会愣住的地方。为什么？因为模型生成的是 token 序列，它先吐出的是 <code>{"service":"order"...}</code> 这串字符，运行时再 <code>json.loads</code>。把它设计成字符串，是为了让协议层保持“纯文本生成”的一致性——模型不需要理解 JSON 对象这种数据类型，它只是在生成字符。这个设计选择在后面讲训练时你会看到它的深层原因。</li>
+</ul>
+<ul>
+<li><strong><code>id</code> 是运行时生成的还是模型生成的？</strong> 是模型生成的（或由推理框架在采样后注入）。它的作用是<strong>配对</strong>——当你在下一轮把工具结果回填时，用 <code>tool_call_id</code> 关联回具体的调用。并行调用多个工具时，这个 id 就是唯一的对齐依据。</li>
+</ul>
+<ul>
+<li><strong><code>content</code> 可以是 <code>null</code></strong>。模型在决定调工具时，通常不再输出自然语言文本。但如果它一边调工具一边说“我先查一下监控”，那 <code>content</code> 非空，两者并存——这在工程上要小心处理，别把 <code>content</code> 丢了。</li>
+</ul>
+<p>再看 Anthropic 的（字段名不同，语义一致）：</p>
+<figure class="highlight json"><pre><code class="language-json">{
+  &quot;role&quot;: &quot;assistant&quot;,
+  &quot;content&quot;: [
+    { &quot;type&quot;: &quot;text&quot;, &quot;text&quot;: &quot;我来查一下监控数据。&quot; },
+    {
+      &quot;type&quot;: &quot;tool_use&quot;,
+      &quot;id&quot;: &quot;toolu_01A09q90qw90lq917835lq9&quot;,
+      &quot;name&quot;: &quot;query_metrics&quot;,
+      &quot;input&quot;: { &quot;service&quot;: &quot;order&quot;, &quot;metric&quot;: &quot;p99&quot; }
+    }
+  ]
+}</code></pre></figure>
+<p>Claude 的 <code>input</code> 直接是<strong>对象</strong>而非字符串，且把文本和工具调用统一放在 <code>content</code> 数组里，用 <code>type</code> 区分。这个设计其实更“干净”，但代价是协议不兼容 OpenAI。回填时 Claude 用 <code>{"type": "tool_result", "tool_use_id": "...", "content": "..."}</code>，同样在 <code>content</code> 数组里。</p>
+<p><strong>工程含义</strong>：如果你要同时支持多家模型，<strong>不要手写协议适配</strong>，用 LangChain 的 <code>ChatModel.bind_tools()</code> 抽象层，它会帮你做归一化。但你要知道归一化后 <code>AIMessage.tool_calls</code> 的字段是统一的 <code>{name, args, id}</code>，而 <code>args</code> 在 LangChain 里已经被 <code>json.loads</code> 成 dict 了——<strong>这是 LangChain 做的第一层“擦屁股”</strong>。</p>
+<h3 id="2-2-模型层-模型是怎么-学会-输出-tool-call-的"><a href="#2-2-模型层-模型是怎么-学会-输出-tool-call-的" class="headerlink" title="2.2 模型层：模型是怎么“学会”输出 tool_call 的"></a>2.2 模型层：模型是怎么“学会”输出 tool_call 的</h3>
+<p>这是最容易被忽略、但理解后能省下无数 debug 时间的部分。</p>
+<p><strong>核心事实：模型没有“调用函数”的能力，它只是在做“受约束的文本生成”。</strong> Function Calling 是通过<strong>训练</strong>让模型学会在特定条件下输出特定格式的文本。</p>
+<p>训练数据长什么样？大致是这样构造的（简化版）：</p>
+<figure class="highlight "><pre><code>&lt;|system|&gt;你有以下工具可用：
+[{&quot;name&quot;:&quot;get_weather&quot;,&quot;description&quot;:&quot;查询天气&quot;,&quot;parameters&quot;:{&quot;type&quot;:&quot;object&quot;,&quot;properties&quot;:{&quot;city&quot;:{&quot;type&quot;:&quot;string&quot;}},&quot;required&quot;:[&quot;city&quot;]}}]
+&lt;|user|&gt;北京今天天气怎么样？
+&lt;|assistant|&gt;&lt;|tool_call|&gt;{&quot;name&quot;:&quot;get_weather&quot;,&quot;arguments&quot;:&quot;{\&quot;city\&quot;:\&quot;北京\&quot;}&quot;}&lt;|end_tool_call|&gt;
+&lt;|tool|&gt;{&quot;temp&quot;: 5, &quot;condition&quot;: &quot;晴&quot;}&lt;|end_tool|&gt;
+&lt;|assistant|&gt;北京今天晴，气温 5 度，出门记得穿厚点。</code></pre></figure>
+<p>注意这里有两个关键设计：</p>
+<ol>
+<li><strong>特殊的控制 token</strong>（如 <code><|tool_call|></code>、<code><|end_tool_call|></code>）。模型在微调时学会：当需要外部信息时，输出这些特殊 token 包裹的片段。推理框架在解码时检测到这些 token，就把中间的内容截出来当作 <code>tool_calls</code>。所以严格来说，<strong>你看到的 <code>tool_calls</code> 字段，是推理框架从模型的原始 token 流里“抠”出来的</strong>，模型本身输出的是带特殊 token 的连续序列。</li>
+</ol>
+<ol>
+<li><strong>描述（description）是模型判断“要不要调、调哪个”的唯一依据</strong>。模型没有工具的真实代码，它只能读 description 和 parameters schema。这意味着：<strong>description 写得烂，模型就会乱调或不调</strong>。这是 Prompt 工程里最被低估的一环——工具描述不是文档，是<strong>给模型看的决策依据</strong>。</li>
+</ol>
+<p>这也解释了为什么 <code>arguments</code> 是字符串：模型生成的是 token，token 组成字符，字符组成 JSON 字符串。它根本没有“对象”这个概念。运行时 <code>json.loads</code> 才把它变成结构化数据。<strong>如果模型生成的 JSON 语法有瑕疵（比如多一个逗号），解析就会失败——这就是引言里我们 12% 失败率的根因。</strong></p>
+<h3 id="2-3-工程层-LangGraph-ToolNode-源码拆解"><a href="#2-3-工程层-LangGraph-ToolNode-源码拆解" class="headerlink" title="2.3 工程层：LangGraph <code>ToolNode</code> 源码拆解"></a>2.3 工程层：LangGraph <code>ToolNode</code> 源码拆解</h3>
+<p>LangGraph 的 <code>ToolNode</code> 是当前最成熟的工具执行节点实现。我们看它的核心逻辑（基于 langgraph 0.2.x，做了精简和注释）：</p>
+<figure class="highlight python"><pre><code class="language-python"># langgraph/prebuilt/tool_node.py (精简版)
+class ToolNode(RunnableCallable):
+    def __init__(self, tools, *, handle_tool_errors=True, messages_key=&quot;messages&quot;):
+        self.tools_by_name = {t.name: t for t in tools}
+        self.handle_tool_errors = handle_tool_errors
+        self.messages_key = messages_key
+
+    def _run(self, state: dict) -&gt; dict:
+        # 1. 从状态里取出最后一条 AIMessage，里面带着 tool_calls
+        input_messages = state[self.messages_key]
+        message = input_messages[-1]
+        tool_calls = message.tool_calls  # LangChain 已归一化, args 是 dict
+
+        # 2. 并行调度: 每个 tool_call 作为一个任务
+        #    这里用 ThreadPoolExecutor, 因为工具函数多为 IO 阻塞型
+        results = []
+        with ThreadPoolExecutor(max_workers=len(tool_calls)) as executor:
+            futures = {
+                executor.submit(self._execute_tool, call): call
+                for call in tool_calls
+            }
+            for future in as_completed(futures):
+                call = futures[future]
+                try:
+                    content = future.result()
+                except Exception as e:
+                    # 3. 关键: 错误不抛出, 而是转成 ToolMessage 回填给模型
+                    if self.handle_tool_errors:
+                        content = _format_error(e)  # &quot;Error: xxx, please retry&quot;
+                    else:
+                        raise
+                # 4. 构造 ToolMessage, 用 tool_call_id 与调用配对
+                results.append(ToolMessage(
+                    content=str(content),
+                    name=call[&quot;name&quot;],
+                    tool_call_id=call[&quot;id&quot;],  # 配对的关键
+                ))
+
+        # 5. 增量更新 state, 把 ToolMessage 追加到消息历史
+        return {self.messages_key: results}
+
+    def _execute_tool(self, call: dict):
+        tool = self.tools_by_name[call[&quot;name&quot;]]
+        # 参数校验交给 Pydantic (LangChain tool 的 args_schema)
+        return tool.invoke(call[&quot;args&quot;])</code></pre></figure>
+<p>这段代码有<strong>四个值得深挖的工程决策</strong>：</p>
+<p><strong>决策一：并行调度用线程池。</strong> 因为工具大多是 IO 阻塞（查 DB、调 HTTP），GIL 在这里不是瓶颈。但如果你有 CPU 密集的工具（比如本地跑个 embedding 计算），线程池会互相拖累，这时候要换成 <code>run_in_executor</code> + 进程池，或者干脆用异步工具 + <code>ainvoke</code>。LangGraph 提供了 <code>_arun</code> 异步版本，原理相同但用 <code>asyncio.gather</code>。</p>
+<p><strong>决策二：错误转成消息回填，而不是抛异常。</strong> 这是整个设计里最“反直觉”但最精妙的地方。传统编程里，工具报错应该中断流程；但在 Agent 场景里，<strong>报错信息本身就是给模型的重要反馈</strong>。比如模型传了个不存在的 service 名，工具返回 <code>{"error": "service 'ordr' not found, did you mean 'order'?"}</code>，模型看到后下一轮就会自己纠正。这本质上是把“异常处理”变成了“多轮协商”。<code>handle_tool_errors=True</code> 是默认值，生产环境几乎都应该保持 True。</p>
+<p><strong>决策三：<code>tool_call_id</code> 是配对的命门。</strong> 并行调用 3 个工具时，返回的 <code>ToolMessage</code> 顺序可能和调用顺序不一致（<code>as_completed</code> 按完成顺序返回）。靠 <code>tool_call_id</code> 配对，模型才能知道“这个结果对应我哪个调用”。如果你自己实现运行时，<strong>忘了带这个 id 或者带错了，模型会把 A 工具的结果当成 B 的，然后一本正经地胡说八道</strong>。</p>
+<p><strong>决策四：参数校验在 <code>tool.invoke</code> 里用 Pydantic 完成。</strong> LangChain 的 <code>@tool</code> 装饰器会把函数签名转成 Pydantic model。如果模型传的 <code>args</code> 缺字段或类型不对，Pydantic 会抛 <code>ValidationError</code>，被外层 catch 后转成错误消息回填。<strong>这意味着你可以通过精心设计 Pydantic 的 validator 来做“软校验”</strong>，把业务约束的报错信息设计成对模型友好的提示。</p>
+<h3 id="2-4-一个容易被忽略的细节-tool-choice-与强制调用"><a href="#2-4-一个容易被忽略的细节-tool-choice-与强制调用" class="headerlink" title="2.4 一个容易被忽略的细节：<code>tool_choice</code> 与强制调用"></a>2.4 一个容易被忽略的细节：<code>tool_choice</code> 与强制调用</h3>
+<p><code>tool_choice</code> 参数控制模型是否必须调工具：</p>
+<ul>
+<li><code>"auto"</code>（默认）：模型自己决定；</li>
+</ul>
+<ul>
+<li><code>"none"</code>：禁止调用，强制输出文本；</li>
+</ul>
+<ul>
+<li><code>"required"</code>：必须调用至少一个工具；</li>
+</ul>
+<ul>
+<li><code>{"type": "function", "function": {"name": "xxx"}}</code>：强制调用指定工具。</li>
+</ul>
+<p>在<strong>状态机式的 Agent 里</strong>，这个参数非常有用。比如你有一个“路由节点”，第一步必须让模型选择下一个节点，这时候用 <code>tool_choice="required"</code> 能保证它一定输出结构化结果，不会跑偏去闲聊。但注意：<strong><code>required</code> 在部分模型上会增加延迟</strong>，因为模型要额外“确认”必须输出 tool call。</p>
+<hr>
+<h2 id="三-实战代码-三个完整可运行示例"><a href="#三-实战代码-三个完整可运行示例" class="headerlink" title="三、实战代码：三个完整可运行示例"></a>三、实战代码：三个完整可运行示例</h2>
+<h3 id="示例一-从零实现一个最小-Function-Calling-运行时-不依赖-LangChain"><a href="#示例一-从零实现一个最小-Function-Calling-运行时-不依赖-LangChain" class="headerlink" title="示例一：从零实现一个最小 Function Calling 运行时（不依赖 LangChain）"></a>示例一：从零实现一个最小 Function Calling 运行时（不依赖 LangChain）</h3>
+<p>这个示例的目的是让你彻底看清协议细节——<strong>没有框架帮你擦屁股时，你需要处理什么</strong>。</p>
+<figure class="highlight python"><pre><code class="language-python">&quot;&quot;&quot;
+minimal_fc_runtime.py
+从零实现 Function Calling 闭环，依赖仅 openai + jsonschema
+运行前: export OPENAI_API_KEY=sk-xxx
+&quot;&quot;&quot;
+import json
+import os
+from openai import OpenAI
+from jsonschema import validate, ValidationError
+
+client = OpenAI(api_key=os.environ[&quot;OPENAI_API_KEY&quot;])
+
+# ---------- 1. 工具定义: 业务函数 + 对应的 JSON Schema ----------
+def query_metrics(service: str, metric: str, start: str, end: str) -&gt; dict:
+    &quot;&quot;&quot;查询监控指标(此处用 mock 数据模拟真实 DB/API 查询)&quot;&quot;&quot;
+    mock_db = {
+        (&quot;order&quot;, &quot;p99&quot;): {&quot;2025-12-31&quot;: [1200, 2300, 800]},
+        (&quot;payment&quot;, &quot;p99&quot;): {&quot;2025-12-31&quot;: [900, 1100]},
+    }
+    data = mock_db.get((service, metric))
+    if data is None:
+        # 注意: 这里返回结构化错误, 而不是抛异常
+        return {&quot;error&quot;: f&quot;no data for service={service}, metric={metric}&quot;}
+    return {&quot;service&quot;: service, &quot;metric&quot;: metric, &quot;values&quot;: data}
+
+# 工具注册表: name -&gt; (可执行函数, 参数 schema)
+TOOLS = {
+    &quot;query_metrics&quot;: {
+        &quot;fn&quot;: query_metrics,
+        &quot;schema&quot;: {
+            &quot;type&quot;: &quot;object&quot;,
+            &quot;properties&quot;: {
+                &quot;service&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;order&quot;, &quot;payment&quot;]},
+                &quot;metric&quot;:  {&quot;type&quot;: &quot;string&quot;, &quot;enum&quot;: [&quot;p99&quot;, &quot;p50&quot;]},
+                &quot;start&quot;:   {&quot;type&quot;: &quot;string&quot;},
+                &quot;end&quot;:     {&quot;type&quot;: &quot;string&quot;},
+            },
+            &quot;required&quot;: [&quot;service&quot;, &quot;metric&quot;, &quot;start&quot;, &quot;end&quot;],
+            &quot;additionalProperties&quot;: False,  # 禁止模型瞎编字段
+        },
+    }
+}
+
+# 转成 OpenAI tools 格式
+def build_openai_tools():
+    return [
+        {
+            &quot;type&quot;: &quot;function&quot;,
+            &quot;function&quot;: {
+                &quot;name&quot;: name,
+                &quot;description&quot;: &quot;查询指定服务在时间窗口内的监控指标。&quot;
+                               &quot;当用户询问延迟/错误率等运行时数据时使用。&quot;,
+                &quot;parameters&quot;: spec[&quot;schema&quot;],
+            },
+        }
+        for name, spec in TOOLS.items()
+    ]
+
+# ---------- 2. 参数校验: 用 jsonschema 显式校验 ----------
+def validate_args(name: str, raw_args: str) -&gt; tuple[bool, dict | str]:
+    try:
+        args = json.loads(raw_args)  # 关键: arguments 是字符串
+    except json.JSONDecodeError as e:
+        return False, f&quot;arguments 不是合法 JSON: {e}&quot;
+    try:
+        validate(instance=args, schema=TOOLS[name][&quot;schema&quot;])
+    except ValidationError as e:
+        return False, f&quot;参数校验失败: {e.message}&quot;
+    return True, args
+
+# ---------- 3. 主循环: 多轮闭环 ----------
+def run(user_query: str, max_rounds: int = 5):
+    messages = [
+        {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: &quot;你是一个运维助手。需要数据时调用工具。&quot;},
+        {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: user_query},
+    ]
+    tools = build_openai_tools()
+
+    for round_idx in range(max_rounds):
+        resp = client.chat.completions.create(
+            model=&quot;gpt-4o-mini&quot;,
+            messages=messages,
+            tools=tools,
+            tool_choice=&quot;auto&quot;,
+        )
+        msg = resp.choices[0].message
+
+        # 终止条件: 模型不再调工具
+        if not msg.tool_calls:
+            return msg.content
+
+        # 把 assistant 的 tool_calls 原样追加进历史(必须!)
+        messages.append({
+            &quot;role&quot;: &quot;assistant&quot;,
+            &quot;content&quot;: msg.content,
+            &quot;tool_calls&quot;: [
+                {
+                    &quot;id&quot;: tc.id,
+                    &quot;type&quot;: &quot;function&quot;,
+                    &quot;function&quot;: {
+                        &quot;name&quot;: tc.function.name,
+                        &quot;arguments&quot;: tc.function.arguments,
+                    },
+                }
+                for tc in msg.tool_calls
+            ],
+        })
+
+        # 逐个执行并回填
+        for tc in msg.tool_calls:
+            name = tc.function.name
+            ok, payload = validate_args(name, tc.function.arguments)
+            if not ok:
+                result = {&quot;error&quot;: payload}  # 校验失败也回填, 让模型自我纠正
+            else:
+                try:
+                    result = TOOLS[name][&quot;fn&quot;](**payload)
+                except Exception as e:
+                    result = {&quot;error&quot;: f&quot;tool execution failed: {e}&quot;}
+
+            messages.append({
+                &quot;role&quot;: &quot;tool&quot;,
+                &quot;tool_call_id&quot;: tc.id,  # 配对命门
+                &quot;content&quot;: json.dumps(result, ensure_ascii=False),
+            })
+
+    return &quot;达到最大轮次仍未收敛, 请检查工具或 prompt&quot;
+
+
+if __name__ == &quot;__main__&quot;:
+    print(run(&quot;帮我查一下 order 服务昨天 p99 延迟&quot;))</code></pre></figure>
+<p><strong>这个示例的重点</strong>：</p>
+<ol>
+<li><code>arguments</code> 是字符串，必须 <code>json.loads</code>——这是引言里 12% 失败率的直接来源；</li>
+<li><code>additionalProperties: False</code> 能阻止模型编造字段，但<strong>不是所有模型都严格遵守</strong>，所以校验层是必须的；</li>
+<li>校验失败和工具执行失败都<strong>转成结构化错误回填</strong>，而不是中断——这是让模型自我纠正的关键；</li>
+<li><code>max_rounds</code> 是<strong>生产必设的安全阀</strong>，防止模型陷入调用循环烧钱。</li>
+</ol>
+<h3 id="示例二-用-LangChain-Pydantic-做声明式工具-带复杂校验"><a href="#示例二-用-LangChain-Pydantic-做声明式工具-带复杂校验" class="headerlink" title="示例二：用 LangChain + Pydantic 做声明式工具（带复杂校验）"></a>示例二：用 LangChain + Pydantic 做声明式工具（带复杂校验）</h3>
+<p>第二个示例展示框架如何简化，以及如何用 Pydantic validator 做“对模型友好”的业务校验。</p>
+<figure class="highlight python"><pre><code class="language-python">&quot;&quot;&quot;
+langchain_tools.py
+展示 LangChain @tool + Pydantic 的高级用法
+&quot;&quot;&quot;
+from typing import Literal
+from pydantic import BaseModel, Field, field_validator
+from langchain_core.tools import tool
+from langchain_openai import ChatOpenAI
+from langchain_core.messages import HumanMessage, ToolMessage
+import os
+
+# ---------- 用 Pydantic 定义参数, 校验逻辑内嵌 ----------
+class DeployArgs(BaseModel):
+    service: str = Field(description=&quot;服务名, 如 order-service&quot;)
+    version: str = Field(description=&quot;语义化版本号, 如 v1.2.3&quot;)
+    env: Literal[&quot;staging&quot;, &quot;prod&quot;] = Field(description=&quot;部署环境&quot;)
+
+    @field_validator(&quot;version&quot;)
+    @classmethod
+    def check_version_format(cls, v: str) -&gt; str:
+        import re
+        if not re.match(r&quot;^v\d+\.\d+\.\d+$&quot;, v):
+            # 关键: 报错信息要写成人话, 因为模型会读它来纠正
+            raise ValueError(
+                f&quot;版本号 &#x27;{v}&#x27; 格式不对, 必须是 vX.Y.Z 形式, 例如 v1.2.3。&quot;
+                f&quot;请从用户输入中提取正确的版本号后重试。&quot;
+            )
+        return v
+
+@tool(args_schema=DeployArgs)
+def deploy_service(service: str, version: str, env: str) -&gt; str:
+    &quot;&quot;&quot;将指定服务部署到目标环境。仅当用户明确要求部署时才调用。
+
+    注意: 部署到 prod 需要用户显式确认, 本工具不做二次确认。
+    &quot;&quot;&quot;
+    if env == &quot;prod&quot; and not service.startswith(&quot;order&quot;):
+        # 模拟权限校验
+        return f&quot;部署被拒绝: 服务 {service} 无 prod 部署权限&quot;
+    return f&quot;已提交部署任务: {service}@{version} -&gt; {env}&quot;
+
+# ---------- 绑定工具并执行 ----------
+def main():
+    llm = ChatOpenAI(model=&quot;gpt-4o-mini&quot;, api_key=os.environ[&quot;OPENAI_API_KEY&quot;])
+    llm_with_tools = llm.bind_tools([deploy_service])
+
+    messages = [HumanMessage(content=&quot;把 order-service 的版本 1.2.3 部署到 prod&quot;)]
+
+    for _ in range(3):
+        ai_msg = llm_with_tools.invoke(messages)
+        messages.append(ai_msg)
+
+        if not ai_msg.tool_calls:
+            print(&quot;最终回答:&quot;, ai_msg.content)
+            break
+
+        # LangChain 已把 args 解析成 dict; 但 Pydantic 校验在 Tool.invoke 时触发
+        for tc in ai_msg.tool_calls:
+            try:
+                # 注意: 这里用 deploy_service.invoke(tc[&quot;args&quot;])
+                # 如果 args 校验失败, 会抛 ValidationError
+                result = deploy_service.invoke(tc[&quot;args&quot;])
+            except Exception as e:
+                # 把 Pydantic 的报错原文回填——模型能读懂人话报错
+                result = f&quot;工具调用失败: {e}&quot;
+
+            messages.append(ToolMessage(
+                content=str(result),
+                tool_call_id=tc[&quot;id&quot;],
+            ))
+
+if __name__ == &quot;__main__&quot;:
+    main()</code></pre></figure>
+<p><strong>关键教学点</strong>：</p>
+<ol>
+<li><code>@field_validator</code> 里的报错信息是<strong>写给模型看的</strong>，不是写给日志看的。示例里明确写了“请从用户输入中提取正确的版本号后重试”，模型读到这句就会在下一轮把 <code>1.2.3</code> 自动补成 <code>v1.2.3</code>。<strong>这是 Function Calling 里“错误信息即 Prompt”的思想</strong>。</li>
+<li><code>Literal["staging", "prod"]</code> 会在 schema 里生成 <code>enum</code>，从源头限制模型只能选这两个值，比事后校验更省事。</li>
+<li>工具的 <code>description</code>（docstring）里写了“仅当用户明确要求部署时才调用”——这是在<strong>引导模型的调用时机</strong>，降低误调用风险。生产环境里，<strong>危险操作（部署、删除、转账）的工具描述必须显式写清触发条件</strong>。</li>
+</ol>
+<h3 id="示例三-LangGraph-状态机-并行工具调用-条件路由"><a href="#示例三-LangGraph-状态机-并行工具调用-条件路由" class="headerlink" title="示例三：LangGraph 状态机 + 并行工具调用 + 条件路由"></a>示例三：LangGraph 状态机 + 并行工具调用 + 条件路由</h3>
+<p>第三个示例展示生产级 Agent 的形态——工具节点和模型节点构成图，支持并行调用和条件跳转。</p>
+<figure class="highlight python"><pre><code class="language-python">&quot;&quot;&quot;
+langgraph_agent.py
+生产级 Agent: 并行工具调用 + 条件路由 + 错误回填
+&quot;&quot;&quot;
+import os
+import operator
+from typing import Annotated, TypedDict
+from langchain_openai import ChatOpenAI
+from langchain_core.tools import tool
+from langchain_core.messages import AnyMessage
+from langgraph.graph import StateGraph, END
+from langgraph.prebuilt import ToolNode
+
+@tool
+def get_latency(service: str, date: str) -&gt; str:
+    &quot;&quot;&quot;查询服务在指定日期的延迟数据。date 格式 YYYY-MM-DD。&quot;&quot;&quot;
+    mock = {&quot;order&quot;: {&quot;2025-12-31&quot;: &quot;P99=2.3s&quot;}}
+    return mock.get(service, {}).get(date, &quot;无数据&quot;)
+
+@tool
+def get_releases(service: str, date: str) -&gt; str:
+    &quot;&quot;&quot;查询服务在指定日期的发布记录。&quot;&quot;&quot;
+    mock = {&quot;order&quot;: {&quot;2025-12-31&quot;: &quot;v2.1.0 于 14:30 发布&quot;}}
+    return mock.get(service, {}).get(date, &quot;无发布记录&quot;)
+
+tools = [get_latency, get_releases]
+llm = ChatOpenAI(model=&quot;gpt-4o-mini&quot;, api_key=os.environ[&quot;OPENAI_API_KEY&quot;])
+llm_with_tools = llm.bind_tools(tools)
+
+# ---------- 状态定义: messages 用 operator.add 做归约 ----------
+class AgentState(TypedDict):
+    # Annotated + operator.add 表示每次更新是&quot;追加&quot;而非&quot;覆盖&quot;
+    messages: Annotated[list[AnyMessage], operator.add]
+
+def call_model(state: AgentState):
+    &quot;&quot;&quot;模型节点: 读历史, 决定下一步是调工具还是回答&quot;&quot;&quot;
+    resp = llm_with_tools.invoke(state[&quot;messages&quot;])
+    return {&quot;messages&quot;: [resp]}
+
+def should_continue(state: AgentState) -&gt; str:
+    &quot;&quot;&quot;条件边: 有 tool_calls 就进工具节点, 否则结束&quot;&quot;&quot;
+    last = state[&quot;messages&quot;][-1]
+    if getattr(last, &quot;tool_calls&quot;, None):
+        return &quot;tools&quot;
+    return END
+
+# ---------- 构图 ----------
+graph = StateGraph(AgentState)
+graph.add_node(&quot;model&quot;, call_model)
+graph.add_node(&quot;tools&quot;, ToolNode(tools, handle_tool_errors=True))  # 并行执行 + 错误回填
+
+graph.set_entry_point(&quot;model&quot;)
+graph.add_conditional_edges(&quot;model&quot;, should_continue, {&quot;tools&quot;: &quot;tools&quot;, END: END})
+graph.add_edge(&quot;tools&quot;, &quot;model&quot;)  # 工具执行完回到模型, 形成闭环
+
+app = graph.compile()
+
+if __name__ == &quot;__main__&quot;:
+    from langchain_core.messages import HumanMessage
+    result = app.invoke({
+        &quot;messages&quot;: [HumanMessage(
+            content=&quot;查一下 order 服务 2025-12-31 的延迟和发布记录&quot;
+        )]
+    })
+    print(result[&quot;messages&quot;][-1].content)</code></pre></figure>
+<p><strong>这个示例的精髓</strong>：</p>
+<ol>
+<li><strong>并行调用的自然涌现</strong>：用户一句话里问了“延迟”和“发布记录”两件事，模型会在一轮里生成<strong>两个 tool_calls</strong>。<code>ToolNode</code> 用线程池并行执行，<code>tool_call_id</code> 保证结果正确配对。你不需要写任何并行逻辑——<strong>这是协议层的功劳</strong>。</li>
+<li><strong><code>Annotated[list, operator.add]</code> 是 LangGraph 的核心机制</strong>：它让 state 的更新变成“追加消息”而不是“替换列表”。忘了这个注解，你会遇到“消息历史被清空”的诡异 bug。</li>
+<li><strong>条件边的终止逻辑</strong>：<code>should_continue</code> 检查最后一条消息有没有 <code>tool_calls</code>。有就继续循环，没有就结束。这个简单的判断就是 Agent 的“停机条件”，但生产环境建议再加一个<strong>基于轮次或 token 的硬上限</strong>，防止模型死循环。</li>
+</ol>
+<hr>
+<h2 id="四-方案对比-三种-Function-Calling-实现路径"><a href="#四-方案对比-三种-Function-Calling-实现路径" class="headerlink" title="四、方案对比：三种 Function Calling 实现路径"></a>四、方案对比：三种 Function Calling 实现路径</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>手写协议（示例一）</th>
+<th>LangChain 抽象（示例二）</th>
+<th>LangGraph 状态机（示例三）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>适用场景</strong></td>
+<td>单工具、简单链路、追求零依赖</td>
+<td>多工具、需要统一适配多家模型</td>
+<td>复杂多步 Agent、需要并行/分支/循环</td>
+</tr><tr>
+<td><strong>协议适配</strong></td>
+<td>自己处理各家差异</td>
+<td><code>bind_tools</code> 自动归一化</td>
+<td>同 LangChain，额外提供图编排</td>
+</tr><tr>
+<td><strong>参数校验</strong></td>
+<td>手写 jsonschema</td>
+<td>Pydantic 声明式</td>
+<td>Pydantic 声明式</td>
+</tr><tr>
+<td><strong>并行调用</strong></td>
+<td>自己写线程池</td>
+<td>需自己循环</td>
+<td><code>ToolNode</code> 内置</td>
+</tr><tr>
+<td><strong>错误处理</strong></td>
+<td>自己设计回填逻辑</td>
+<td>需自己 catch</td>
+<td><code>handle_tool_errors=True</code> 内置</td>
+</tr><tr>
+<td><strong>可观测性</strong></td>
+<td>全靠自己埋点</td>
+<td>LangSmith 集成</td>
+<td>LangSmith + 节点级 trace</td>
+</tr><tr>
+<td><strong>学习成本</strong></td>
+<td>低（但工作量大）</td>
+<td>中</td>
+<td>高（需理解图的执行模型）</td>
+</tr><tr>
+<td><strong>性能开销</strong></td>
+<td>最低</td>
+<td>中</td>
+<td>中高（图调度开销）</td>
+</tr><tr>
+<td><strong>推荐场景</strong></td>
+<td>教学、极简场景</td>
+<td>大多数业务</td>
+<td>多 Agent 协作、复杂工作流</td>
+</tr></tbody></table>
+<p><strong>我的实践建议</strong>：</p>
+<ul>
+<li><strong>90% 的业务场景用 LangChain 抽象就够</strong>——工具数量在 20 个以内、调用链是线性的。别一上来就上 LangGraph，图编排的认知成本不低。</li>
+</ul>
+<ul>
+<li><strong>当出现“模型需要根据工具结果决定下一个工具”或“需要并行查多个数据源再汇总”时，上 LangGraph</strong>。示例三就是典型场景。</li>
+</ul>
+<ul>
+<li><strong>手写协议只在两种情况下值得</strong>：① 你要深度定制协议（比如自研模型）；② 你在做框架/平台，需要理解底层。<strong>业务代码别手写，维护成本会让你怀疑人生。</strong></li>
+</ul>
+<h3 id="业界其他方案速览"><a href="#业界其他方案速览" class="headerlink" title="业界其他方案速览"></a>业界其他方案速览</h3>
+<ul>
+<li><strong>Anthropic 的 tool_use</strong>：协议更干净（<code>input</code> 直接是对象），但生态兼容性差。如果你的产品要支持 Claude，用 LangChain 归一化是最省事的。</li>
+</ul>
+<ul>
+<li><strong>Google Gemini 的 function_declarations</strong>：schema 格式略有差异，<code>parameters</code> 用 OpenAPI 子集而非纯 JSON Schema，有坑（比如不支持某些 JSON Schema 关键字），跨模型时要测试。</li>
+</ul>
+<ul>
+<li><strong>MCP（Model Context Protocol）</strong>：2024 年底 Anthropic 提出的开放协议，<strong>把工具发现和调用标准化到进程间通信层面</strong>。它解决的是“工具如何在多个 host 之间复用”的问题，是 Function Calling 之上的<strong>生态层</strong>，不是替代品。值得关注，但 2027 年的今天，生产落地还在早期。</li>
+</ul>
+<hr>
+<h2 id="五-最佳实践与避坑指南"><a href="#五-最佳实践与避坑指南" class="headerlink" title="五、最佳实践与避坑指南"></a>五、最佳实践与避坑指南</h2>
+<h3 id="5-1-工具设计-description-是给模型看的决策依据"><a href="#5-1-工具设计-description-是给模型看的决策依据" class="headerlink" title="5.1 工具设计：description 是给模型看的决策依据"></a>5.1 工具设计：description 是给模型看的决策依据</h3>
+<p><strong>坑一：工具描述写得像 API 文档。</strong> 比如 <code>"query_metrics: 查询指标"</code>——模型不知道什么时候该用。正确做法是写清<strong>触发条件</strong>和<strong>参数约束</strong>：</p>
+<figure class="highlight "><pre><code>&quot;查询指定服务在时间窗口内的监控指标（延迟、错误率、QPS）。&quot;
+&quot;当用户询问服务性能、响应时间、报错情况时使用。&quot;
+&quot;注意：日期必须是 YYYY-MM-DD 格式，服务名必须是 order/payment 之一。&quot;</code></pre></figure>
+<p><strong>坑二：工具粒度太粗或太细。</strong> 太粗（一个工具干十件事）会导致参数爆炸、模型选错；太细（每个字段一个工具）会导致调用轮次过多。经验法则是：<strong>一个工具对应一个“用户意图单元”</strong>——用户说“查延迟”就是一个单元，“查发布”是另一个。</p>
+<h3 id="5-2-参数校验-三层防御"><a href="#5-2-参数校验-三层防御" class="headerlink" title="5.2 参数校验：三层防御"></a>5.2 参数校验：三层防御</h3>
+<ol>
+<li><strong>Schema 层</strong>：用 <code>enum</code>、<code>required</code>、<code>additionalProperties: false</code> 从源头约束；</li>
+<li><strong>Pydantic 层</strong>：用 validator 做格式和业务规则校验，<strong>报错信息要对模型友好</strong>；</li>
+<li><strong>运行时层</strong>：对危险操作（写操作、外部调用）做权限校验和 dry-run。</li>
+</ol>
+<p><strong>坑三：把 Pydantic 的原始报错直接回填。</strong> <code>ValidationError</code> 的原始信息是 <code>value is not a valid string</code> 这种，模型看不懂。用 <code>e.message</code> 或自定义 validator 抛出人话报错，模型才能自我纠正。</p>
+<h3 id="5-3-错误回填-让模型成为-异常处理器"><a href="#5-3-错误回填-让模型成为-异常处理器" class="headerlink" title="5.3 错误回填：让模型成为“异常处理器”"></a>5.3 错误回填：让模型成为“异常处理器”</h3>
+<p><strong>坑四：工具报错就抛异常中断流程。</strong> 这在 Function Calling 里是反模式。正确做法是<strong>把错误转成结构化消息回填</strong>，让模型决定是重试、换工具还是向用户澄清。但要注意：<strong>回填的错误信息不要泄露敏感信息</strong>（堆栈、SQL、内部路径），用脱敏后的友好错误。</p>
+<h3 id="5-4-循环控制-必须有硬上限"><a href="#5-4-循环控制-必须有硬上限" class="headerlink" title="5.4 循环控制：必须有硬上限"></a>5.4 循环控制：必须有硬上限</h3>
+<p><strong>坑五：不设最大轮次。</strong> 模型可能在工具反复报错时陷入“重试 → 报错 → 重试”的死循环，每轮都在烧 token。<strong>生产必须设 <code>max_rounds</code>（建议 5-10）和 token 预算上限</strong>，超限后返回降级答案或转人工。</p>
+<h3 id="5-5-并行调用的配对"><a href="#5-5-并行调用的配对" class="headerlink" title="5.5 并行调用的配对"></a>5.5 并行调用的配对</h3>
+<p><strong>坑六：并行调用时忘了 <code>tool_call_id</code> 配对。</strong> LangGraph 帮你处理了，但手写运行时（示例一）必须自己保证。<strong>没有 id 配对，模型会把 A 的结果当 B 的，产生极其隐蔽的错误</strong>——而且模型会“自信地”基于错误数据编造结论，比直接报错更危险。</p>
+<h3 id="5-6-安全-工具是攻击面"><a href="#5-6-安全-工具是攻击面" class="headerlink" title="5.6 安全：工具是攻击面"></a>5.6 安全：工具是攻击面</h3>
+<p><strong>坑七：把用户输入直接拼进工具参数。</strong> 比如 <code>query_metrics(service=user_input)</code>，用户输入 <code>"order'; DROP TABLE metrics;--"</code> 就可能变成 SQL 注入。<strong>所有工具的入参必须经过校验层</strong>，尤其是涉及 DB 查询、命令执行、文件路径</p>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2027 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>

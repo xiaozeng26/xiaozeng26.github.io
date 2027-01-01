@@ -951,6 +951,13 @@
       "subtopic": "系统稳定性建设：混沌工程与容灾演练",
       "date": "2026-12-31",
       "url": "/2027/01/01/别等故障来教你：把混沌工程做成-可控火灾演习-的完整方法论/"
+    },
+    {
+      "title": "别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地",
+      "category": "ai-ml",
+      "subtopic": "函数调用 Function Calling 原理与实现",
+      "date": "2027-01-01",
+      "url": "/2027/01/02/别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地/"
     }
   ],
   "used_subtopics": {
@@ -1149,6 +1156,7 @@
     "Node.js 服务端：Express、NestJS 与中间件机制": "845432a0beb0ce7ad40d31d3e7aee37c64db10daf2491d7985aa072863a951f7",
     "Agent 的可观测性：LangSmith/LangFuse 全链路追踪": "1377322c7f5e1169e5feabae7422d7859a737b30a039a6df96e00b9fed05e543",
     "Serverless 与 Knative：事件驱动弹性伸缩": "d04a88e73b3ccd1c2ed6528438eab3000144bd6b55e2e2f35e1709ddf3077253",
-    "系统稳定性建设：混沌工程与容灾演练": "d503d7380f4059d92692385316ba7b628b9ddd48787b7f1b46d932cf6252d2a0"
+    "系统稳定性建设：混沌工程与容灾演练": "d503d7380f4059d92692385316ba7b628b9ddd48787b7f1b46d932cf6252d2a0",
+    "函数调用 Function Calling 原理与实现": "222eb8c5f079ea40d7858d63cc28aae9cc54e3f4c3dfc45ae14e7bae33110713"
   }
 }
