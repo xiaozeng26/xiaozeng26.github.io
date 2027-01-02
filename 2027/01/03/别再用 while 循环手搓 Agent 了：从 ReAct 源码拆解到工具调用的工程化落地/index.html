@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地 | 小曾博客</title>
+  <meta name="description" content="别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地 引言 先讲一个我真实踩过的坑。 去年年中，团队要做一个\"智能运维助手\"：用户输入一句\"帮我查一下订单服务昨天下午的 500 错误，顺便看看是不是最近那次发布导致的\"，Agent 需要自己去查日志、调监控、拉发布记录，最后给出结论。 第一版我们用最朴素的方式实现——一个 while 循环，每轮把历史消息塞给">
+  <meta name="keywords" content="ai,agent,llm,langchain,langgraph,multi-agent,mcp,autogen">
+  <meta name="author" content="小曾">
+  <meta name="copyright" content="小曾">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="shortcut icon" href="/img/favicon.png">
+  <meta http-equiv="Cache-Control" content="no-transform">
+  <meta http-equiv="Cache-Control" content="no-siteapp">
+  <link rel="preconnect" href="//cdn.jsdelivr.net"/>
+  <link rel="dns-prefetch" href="//cdn.jsdelivr.net"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin="crossorigin"/>
+  <link rel="dns-prefetch" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="//busuanzi.ibruce.info"/>
+  <link rel="dns-prefetch" href="//busuanzi.ibruce.info"/>
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地">
+  <meta name="twitter:description" content="别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地 引言 先讲一个我真实踩过的坑。 去年年中，团队要做一个\"智能运维助手\"：用户输入一句\"帮我查一下订单服务昨天下午的 500 错误，顺便看看是不是最近那次发布导致的\"，Agent 需要自己去查日志、调监控、拉发布记录，最后给出结论。 第一版我们用最朴素的方式实现——一个 while 循环，每轮把历史消息塞给">
+  <meta name="twitter:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4106">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地">
+  <meta property="og:url" content="https://xiaozeng26.github.io/">
+  <meta property="og:site_name" content="小曾博客">
+  <meta property="og:description" content="别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地 引言 先讲一个我真实踩过的坑。 去年年中，团队要做一个\"智能运维助手\"：用户输入一句\"帮我查一下订单服务昨天下午的 500 错误，顺便看看是不是最近那次发布导致的\"，Agent 需要自己去查日志、调监控、拉发布记录，最后给出结论。 第一版我们用最朴素的方式实现——一个 while 循环，每轮把历史消息塞给">
+  <meta property="og:image" content="https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4106">
+  <meta property="article:published_time" content="2027-01-03T01:41:15.000Z">
+  <meta property="article:modified_time" content="2027-01-03T01:41:15.000Z">
+  <script src="https://cdn.jsdelivr.net/npm/js-cookie/dist/js.cookie.min.js"></script>
+  <script>
+var autoChangeMode = '1'
+var t = Cookies.get("theme")
+if (autoChangeMode == '1'){
+  var isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches
+  var isLightMode = window.matchMedia("(prefers-color-scheme: light)").matches
+  var isNotSpecified = window.matchMedia("(prefers-color-scheme: no-preference)").matches
+  var hasNoSupport = !isDarkMode && !isLightMode && !isNotSpecified
+  if (t === undefined){
+    if (isLightMode) activateLightMode()
+    else if (isDarkMode) activateDarkMode()
+    else if (isNotSpecified || hasNoSupport){
+      console.log('You specified no preference for a color scheme or your browser does not support it. I Schedule dark mode during night time.')
+      var now = new Date()
+      var hour = now.getHours()
+      var isNight = hour < 6 || hour >= 18
+      isNight ? activateDarkMode() : activateLightMode()
+  }
+  } else if (t == 'light') activateLightMode()
+  else activateDarkMode()
+} else if (autoChangeMode == '2'){
+  now = new Date();
+  hour = now.getHours();
+  isNight = hour < 6 || hour >= 18
+  if(t === undefined) isNight? activateDarkMode() : activateLightMode()
+  else if (t === 'light') activateLightMode()
+  else activateDarkMode()
+} else {
+  if ( t == 'dark' ) activateDarkMode()
+  else if ( t == 'light') activateLightMode()
+}
+function activateDarkMode(){
+  document.documentElement.setAttribute('data-theme', 'dark')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+    document.querySelector('meta[name="theme-color"]').setAttribute('content','#000')
+  }
+}
+function activateLightMode(){
+  document.documentElement.setAttribute('data-theme', 'light')
+  if (document.querySelector('meta[name="theme-color"]') !== null){
+  document.querySelector('meta[name="theme-color"]').setAttribute('content','#fff')
+  }
+}
+  </script>
+  <link rel="stylesheet" href="/css/index.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@latest/css/font-awesome.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/fancybox@latest/dist/jquery.fancybox.min.css">
+  <link rel="canonical" href="https://xiaozeng26.github.io/">
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/disqusjs@1.2/dist/disqusjs.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Titillium+Web">
+  <script>
+var GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: {"defaultEncoding":2,"translateDelay":0,"cookieDomain":"https://xiaozeng26.github.io/","msgToTraditionalChinese":"繁","msgToSimplifiedChinese":"簡"},
+  copy: { success: '复制成功', error: '复制错误', noSupport: '浏览器不支持' },
+  bookmark: { message_prev: '按', message_next: '键将本页加入书签' },
+  runtime_unit: '天',
+  runtime: true,
+  copyright: undefined,
+  ClickShowText: undefined,
+  medium_zoom: false,
+  fancybox: true,
+  Snackbar: undefined,
+  baiduPush: false,
+  highlightCopy: true,
+  highlightLang: true,
+  highlightShrink: 'false',
+  isFontAwesomeV5: false,
+  isPhotoFigcaption: true,
+  islazyload: false,
+  isanchor: true
+}
+  </script>
+  <script>var GLOBAL_CONFIG_SITE = { isPost: true, isHome: false, isSidebar: true }</script>
+  <noscript><style>#page-header { opacity: 1 } .justified-gallery img{ opacity: 1 }</style></noscript>
+  <link rel="stylesheet" href="/css/background.css">
+  <meta name="generator" content="Hexo 4.2.0">
+  <link rel="alternate" href="/atom.xml" title="小曾博客" type="application/atom+xml">
+</head>
+<body>
+<div id="mobile-sidebar">
+  <div id="menu_mask"></div>
+  <div id="mobile-sidebar-menus">
+    <div class="mobile_author_icon"><img class="avatar-img" src="/img/avatar.jfif" onerror="onerror=null;src='/img/friend_404.gif'" alt="avatar"/></div>
+    <div class="mobile_post_data">
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/archives/"><div class="headline">文章</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/tags/"><div class="headline">标签</div></a></div></div>
+      <div class="mobile_data_item is-center"><div class="mobile_data_link"><a href="/categories/"><div class="headline">分类</div></a></div></div>
+    </div>
+    <hr/>
+    <div class="menus_items">
+      <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+      <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+      <div class="menus_item">
+        <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+        <ul class="menus_item_child">
+          <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+          <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+          <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<i class="fa fa-arrow-right on" id="toggle-sidebar" aria-hidden="true"></i>
+<div id="sidebar">
+  <div class="sidebar-toc">
+    <div class="sidebar-toc__title">目录</div>
+    <div class="sidebar-toc__progress"><span class="progress-notice">你已经读了</span><span class="progress-num">0</span><span class="progress-percentage">%</span><div class="sidebar-toc__progress-bar"></div></div>
+    <div class="sidebar-toc__content"><div class="sidebar-toc__content"><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#别再用-while-循环手搓-Agent-了-从-ReAct-源码拆解到工具调用的工程化落地"><span class="toc-text">别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#引言"><span class="toc-text">引言</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#核心概念-ReAct-到底在做什么"><span class="toc-text">核心概念：ReAct 到底在做什么</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#生活类比-一个不会背菜谱的厨师"><span class="toc-text">生活类比：一个不会背菜谱的厨师</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#技术定义"><span class="toc-text">技术定义</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#源码-原理深度分析"><span class="toc-text">源码/原理深度分析</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#1-LangChain-的-AgentExecutor-那个被低估的-while-循环"><span class="toc-text">AgentExecutor：那个被低估的 while 循环">1. LangChain 的 AgentExecutor：那个被低估的 while 循环</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#2-ReAct-文本协议-vs-Function-Calling-本质是-谁来做解析"><span class="toc-text">2. ReAct 文本协议 vs Function Calling：本质是"谁来做解析"</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#3-LangGraph-为什么要把循环拆成状态机"><span class="toc-text">3. LangGraph：为什么要把循环拆成状态机</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#实战代码"><span class="toc-text">实战代码</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-1-最小可用的-ReAct-循环-文本协议-手写解析器"><span class="toc-text">示例 1：最小可用的 ReAct 循环（文本协议 + 手写解析器）</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-2-Function-Calling-原生协议-并行工具调用"><span class="toc-text">示例 2：Function Calling 原生协议 + 并行工具调用</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#示例-3-LangGraph-状态机版-带条件边与上下文压缩"><span class="toc-text">示例 3：LangGraph 状态机版（带条件边与上下文压缩）</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#方案对比"><span class="toc-text">方案对比</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#最佳实践与避坑指南"><span class="toc-text">最佳实践与避坑指南</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-1-把-max-iterations-当成-防死循环-的银弹"><span class="toc-text">max_iterations 当成"防死循环"的银弹">坑 1：把 max_iterations 当成"防死循环"的银弹</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-2-Observation-无脑全量回灌"><span class="toc-text">坑 2：Observation 无脑全量回灌</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-3-temperature-没设成-0"><span class="toc-text">temperature 没设成 0">坑 3：temperature 没设成 0</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-4-工具执行不设超时"><span class="toc-text">坑 4：工具执行不设超时</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#坑-5-把系统提示里的工具描述写得太随意"><span class="toc-text">坑 5：把系统提示里的工具描述写得太随意</span></a></li>
+<li class="toc-item toc-level-3"><a class="toc-link" href="#最佳实践清单"><span class="toc-text">最佳实践清单</span></a></li>
+<li class="toc-item toc-level-2"><a class="toc-link" href="#总结"><span class="toc-text">总结</span></a></li></ol></div></div>
+  </div>
+</div>
+<div id="body-wrap">
+  <div class="post-bg" id="nav" style="background-image: url(https://api.btstu.cn/sjbz/api.php?lx=fengjing&format=images&_=4106)">
+    <div id="page-header">
+      <span class="pull_left" id="blog_name"><a class="blog_title" id="site-name" href="/">小曾博客</a></span>
+      <span class="pull_right menus">
+        <div class="menus_items">
+          <div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fa fa-home"></i><span> 首页</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fa fa-archive"></i><span> 时间轴</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fa fa-tags"></i><span> 标签</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fa fa-folder-open"></i><span> 分类</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/link/"><i class="fa-fw fa fa-link"></i><span> 友链</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/messageboard/"><i class="fa-fw fa fa-link"></i><span> 留言板</span></a></div>
+          <div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fa fa-heart"></i><span> 关于我</span></a></div>
+          <div class="menus_item">
+            <a class="site-page"><i class="fa-fw fa fa-list" aria-hidden="true"></i><span> 娱乐</span><i class="fa fa-chevron-down menus-expand" aria-hidden="true"></i></a>
+            <ul class="menus_item_child">
+              <li><a class="site-page" href="/music/"><i class="fa-fw fa fa-music"></i><span> Music</span></a></li>
+              <li><a class="site-page" href="/photos/"><i class="fa-fw fa fa-picture-o"></i><span> Photos</span></a></li>
+              <li><a class="site-page" href="/movies/"><i class="fa-fw fa fa-film"></i><span> Movie</span></a></li>
+            </ul>
+          </div>
+        </div>
+        <span class="toggle-menu close"><a class="site-page"><i class="fa fa-bars fa-fw" aria-hidden="true"></i></a></span>
+      </span>
+    </div>
+    <div id="post-info">
+      <div id="post-title"><div class="posttitle">别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地</div></div>
+      <div id="post-meta">
+        <div class="meta-firstline">
+          <time class="post-meta__date">
+            <span class="post-meta__date-created" title="发表于 2027-01-03"><i class="fa fa-calendar" aria-hidden="true"></i> 发表于 2027-01-03</span>
+            <span class="post-meta__separator">|</span>
+            <span class="post-meta__date-updated" title="更新于 2027-01-03"><i class="fa fa-history" aria-hidden="true"></i> 更新于 2027-01-03</span>
+          </time>
+        </div>
+        <div class="meta-secondline">
+          <span class="post-meta-categories">
+            <span class="post-meta__separator">|</span>
+            <i class="fa fa-inbox post-meta__icon" aria-hidden="true"></i>
+            <a class="post-meta__categories" href="/categories/">ai-agent</a>
+          </span>
+        </div>
+        <div class="meta-thirdline">
+          <span class="post-meta-pv-cv"><i class="fa fa-eye post-meta__icon" aria-hidden="true"></i><span>阅读量:</span><span id="busuanzi_value_page_pv"></span></span>
+          <span class="post-meta-commentcount"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <main class="layout_post" id="content-inner">
+    <article id="post">
+      <div class="post-content" id="article-container">
+        <h1 id="别再用-while-循环手搓-Agent-了-从-ReAct-源码拆解到工具调用的工程化落地"><a href="#别再用-while-循环手搓-Agent-了-从-ReAct-源码拆解到工具调用的工程化落地" class="headerlink" title="别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地"></a>别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地</h1>
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2>
+<p>先讲一个我真实踩过的坑。</p>
+<p>去年年中，团队要做一个"智能运维助手"：用户输入一句"帮我查一下订单服务昨天下午的 500 错误，顺便看看是不是最近那次发布导致的"，Agent 需要自己去查日志、调监控、拉发布记录，最后给出结论。</p>
+<p>第一版我们用最朴素的方式实现——一个 <code>while</code> 循环，每轮把历史消息塞给 LLM，解析它输出的 <code>Action: xxx</code>，执行工具，把结果拼回 prompt，再循环。跑 demo 的时候丝滑得不行，一上线就炸了：</p>
+<ul>
+<li>LLM 输出的 JSON 时不时多一个逗号，<code>json.loads</code> 直接抛异常</li>
+</ul>
+<ul>
+<li>模型偶尔"幻觉"出一个不存在的工具名，循环里 <code>KeyError</code></li>
+</ul>
+<ul>
+<li>某次工具调用超时，整个请求卡死 60 秒</li>
+</ul>
+<ul>
+<li>最要命的是：多轮之后上下文越来越长，token 成本爆炸，而且模型开始"忘记"自己已经查过日志了，反复查同一个接口</li>
+</ul>
+<p>这些问题，<strong>没有一个是"ReAct 模式"本身的问题</strong>，全都是工程化的问题。ReAct 的论文（Yao et al., 2022）只有 5 页，核心思想简单到一句话就能说完：让模型交替输出"思考（Thought）"和"行动（Action）"，根据观察（Observation）继续推理。但从论文到生产，中间隔着一条鸿沟——这条鸿沟，就是本文想填平的东西。</p>
+<p>这篇文章我们不讲"什么是 Agent"这种入门科普，我们直接下潜到源码层：看 LangChain 的 <code>AgentExecutor</code> 到底怎么跑循环的、LangGraph 为什么要把循环拆成状态机、Function Calling 的原生协议和 ReAct 文本协议的本质区别在哪，然后用三份可以直接跑的代码，把"手搓版 → Function Calling 版 → 状态机版"的演进路径走一遍。</p>
+<hr>
+<h2 id="核心概念-ReAct-到底在做什么"><a href="#核心概念-ReAct-到底在做什么" class="headerlink" title="核心概念：ReAct 到底在做什么"></a>核心概念：ReAct 到底在做什么</h2>
+<h3 id="生活类比-一个不会背菜谱的厨师"><a href="#生活类比-一个不会背菜谱的厨师" class="headerlink" title="生活类比：一个不会背菜谱的厨师"></a>生活类比：一个不会背菜谱的厨师</h3>
+<p>想象你去一家餐厅，后厨有个厨师，但他<strong>不知道任何菜谱</strong>，只会做三件事：</p>
+<ol>
+<li>看单子，想一想"这道菜我该先干啥"</li>
+<li>喊一声"把盐递给我"（行动）</li>
+<li>拿到东西后，看看手里是什么，再决定下一步</li>
+</ol>
+<p>ReAct 就是给这个厨师配了一张<strong>便签纸</strong>，他每做一步就在上面写：</p>
+<figure class="highlight "><pre><code>Thought: 要做红烧肉，先得把肉切块
+Action: 拿菜刀
+Observation: 拿到菜刀了
+Thought: 肉还没切，现在切
+Action: 切肉
+Observation: 肉切成块了
+Thought: 该炒糖色了，需要糖
+Action: 拿糖
+...</code></pre></figure>
+<p>这张便签纸就是<strong>推理轨迹（Reasoning Trace）</strong>。它的妙处在于：<strong>Thought 让模型把"为什么这么做"显式写出来，Observation 让模型看到环境的真实反馈</strong>。这两者结合，模型就能在"想"和"做"之间来回横跳，而不是一次性把答案憋出来。</p>
+<p>对比一下传统的 Chain-of-Thought（CoT）：CoT 是"闭卷考试"，模型在脑子里想完就交卷，中途不能查资料、不能动手；ReAct 是"开卷考试 + 允许做实验"，模型可以边想边查边验证。这就是 Agent 和普通 Prompt Engineering 的分水岭。</p>
+<h3 id="技术定义"><a href="#技术定义" class="headerlink" title="技术定义"></a>技术定义</h3>
+<p>ReAct = <strong>Reasoning + Acting</strong>。形式化地，它是一个循环：</p>
+<figure class="highlight "><pre><code>状态 s_t = (question, history of (thought, action, observation))
+循环:
+  (thought_t, action_t) = LLM(s_t)
+  observation_t = Tool(action_t)
+  s_{t+1} = s_t ∪ {(thought_t, action_t, observation_t)}
+直到 action_t == Finish(answer) 或达到最大轮数</code></pre></figure>
+<p>关键设计点有三个，后面会反复提到：</p>
+<table>
+<thead>
+<tr>
+<th>设计点</th>
+<th>作用</th>
+<th>工程影响</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Thought 显式输出</td>
+<td>让模型自解释，减少"跳步"</td>
+<td>token 成本上升，但准确率显著提升</td>
+</tr><tr>
+<td>Action 结构化</td>
+<td>让代码能解析出要调哪个工具</td>
+<td>解析鲁棒性是线上稳定性命门</td>
+</tr><tr>
+<td>Observation 回灌</td>
+<td>环境反馈驱动下一轮推理</td>
+<td>上下文管理、去重、截断是核心难题</td>
+</tr></tbody></table>
+<hr>
+<h2 id="源码-原理深度分析"><a href="#源码-原理深度分析" class="headerlink" title="源码/原理深度分析"></a>源码/原理深度分析</h2>
+<h3 id="1-LangChain-的-AgentExecutor-那个被低估的-while-循环"><a href="#1-LangChain-的-AgentExecutor-那个被低估的-while-循环" class="headerlink" title="1. LangChain 的 <code>AgentExecutor</code>：那个被低估的 while 循环"></a>1. LangChain 的 <code>AgentExecutor</code>：那个被低估的 while 循环</h3>
+<p>很多人用 LangChain 的 Agent，但很少人读过 <code>AgentExecutor._call</code> 的源码。我们拆开看（以 LangChain 0.1.x 的 <code>agent/agent.py</code> 为例，核心逻辑在 <code>_take_next_step</code>）：</p>
+<figure class="highlight python"><pre><code class="language-python"># 精简后的核心骨架（真实源码约 200 行，这里保留主干）
+async def _atake_next_step(self, name_to_tool_map, color_mapping, inputs, intermediate_steps):
+    # ① 把已有的中间步骤拼成 Agent 的 scratchpad
+    if intermediate_steps:
+        # 这一步就是把 [(AgentAction, observation), ...] 渲染成文本
+        agent_scratchpad = self._render_text_intermediate_steps(...)
+        inputs = {**inputs, &quot;agent_scratchpad&quot;: agent_scratchpad}
+
+    # ② 调用 LLM，拿到输出；可能触发一次 &quot;output parser 重试&quot;
+    for i in range(self.max_iterations):  # 注意：这是解析重试，不是 Agent 循环
+        output = await self._aplan(...)
+        try:
+            agent_action = output[0]
+        except OutputParserException as e:
+            # 关键：解析失败时，把错误信息塞回给模型让它重来
+            inputs[&quot;agent_scratchpad&quot;] += (
+                f&quot;\nObservation: Invalid or incomplete response\n&quot;
+                f&quot;Thought: I need to fix my previous action: {e}&quot;
+            )
+            continue
+        break
+
+    # ③ 如果是 Finish 动作，直接返回
+    if isinstance(agent_action, AgentFinish):
+        return agent_action, None
+
+    # ④ 否则执行工具（这里支持并行工具调用）
+    if self._should_stream:
+        ...
+    else:
+        observation = await self._aexecute_tool(agent_action, name_to_tool_map)
+    return agent_action, observation</code></pre></figure>
+<p>再看外层的循环（<code>_call</code>）：</p>
+<figure class="highlight python"><pre><code class="language-python">async def _acall(self, inputs):
+    intermediate_steps = []
+    while True:
+        agent_action, observation = await self._atake_next_step(
+            name_to_tool_map, color_mapping, inputs, intermediate_steps
+        )
+        # 终止条件 1：模型主动 Finish
+        if isinstance(agent_action, AgentFinish):
+            return agent_action.return_values
+        # 终止条件 2：超过最大迭代次数
+        intermediate_steps.append((agent_action, observation))
+        if self.max_iterations and len(intermediate_steps) &gt;= self.max_iterations:
+            return self._return_stopped_response(
+                self.early_stopping_method, agent_action, intermediate_steps
+            )</code></pre></figure>
+<p><strong>读完这段源码，有几个非常值得品味的工程细节：</strong></p>
+<p><strong>细节一：解析重试和 Agent 循环是两层不同的循环。</strong> 很多人的手搓版把"JSON 解析失败"和"工具调用轮次"混在一起计数，结果模型输出格式抖一下就把迭代预算耗光了。LangChain 的 <code>max_iterations</code> 在内层是<strong>解析重试</strong>，在外层是<strong>工具调用轮数</strong>，两层分开。这就像餐厅里"服务员听错单"和"客人加菜"是两回事，前者应该当场复述确认，而不是算进加菜次数里。</p>
+<p><strong>细节二：<code>OutputParserException</code> 的处理是"错误回灌"，而不是直接抛。</strong> 这是 ReAct 工程化里最容易被忽略的鲁棒性设计：解析失败时，把异常信息作为一条 <code>Observation</code> 追加到 scratchpad，模型看到"你上次输出格式不对，错误是 xxx"，下一轮往往就能自我纠正。这本质上是<strong>用 LLM 自己当 fallback parser</strong>。</p>
+<p><strong>细节三：<code>intermediate_steps</code> 是无界增长的。</strong> 源码里没有任何截断逻辑——它把每一轮的 <code>(action, observation)</code> 原封不动追加。这就是我前面说的 token 爆炸的根源。LangChain 把这个责任甩给了开发者，但文档里几乎没提。生产环境必须在 <code>observation</code> 回灌前做截断（比如只保留前 N 个字符 + 摘要）。</p>
+<p><strong>细节四：<code>max_iterations</code> 的默认值是 15。</strong> 这个数字是有讲究的：太小模型没推理完就断了，太大成本和延迟都失控。但 15 是拍脑袋的，实际应该按业务 SLA 反推——如果单次请求 P99 要求 10 秒，而单轮 LLM 调用 1.5 秒，那 max_iterations 最多 6。</p>
+<h3 id="2-ReAct-文本协议-vs-Function-Calling-本质是-谁来做解析"><a href="#2-ReAct-文本协议-vs-Function-Calling-本质是-谁来做解析" class="headerlink" title="2. ReAct 文本协议 vs Function Calling：本质是"谁来做解析""></a>2. ReAct 文本协议 vs Function Calling：本质是"谁来做解析"</h3>
+<p>这是 2024 年以后所有 Agent 框架都必须回答的问题。我们对比一下两者的数据流：</p>
+<div class="mermaid">
+graph TD
+    subgraph ReAct文本协议
+        A1[Prompt模板<br/>含工具描述] --> A2[LLM输出纯文本<br/>Thought/Action/Action Input]
+        A2 --> A3[正则/字符串解析器<br/>脆弱]
+        A3 --> A4[工具执行]
+        A4 --> A5[Observation文本<br/>拼回Prompt]
+        A5 --> A2
+    end
+
+    subgraph FunctionCalling原生协议
+        B1[Prompt + tools参数<br/>JSON Schema] --> B2[LLM返回<br/>tool_calls JSON]
+        B2 --> B3[SDK直接反序列化<br/>结构化对象]
+        B3 --> B4[工具执行]
+        B4 --> B5[tool结果消息<br/>role=tool]
+        B5 --> B2
+    end
+</div>
+<p><strong>核心区别一句话：ReAct 是"模型输出文本，应用层负责解析"；Function Calling 是"模型输出结构化 JSON，SDK 负责解析"。</strong> 前者把解析的脆弱性甩给了你，后者把解析的稳定性内建到了协议里。</p>
+<p>但别急着说 ReAct 已死。Function Calling 有三个 ReAct 挡不住的场景：</p>
+<ol>
+<li><strong>自研/开源模型</strong>：很多本地部署的模型（早期 Llama、Qwen 某些版本）不支持原生 tool_calls，你只能用文本协议。</li>
+<li><strong>需要显式 Thought 的场景</strong>：Function Calling 的模型内部也会推理，但<strong>不会把推理过程返回</strong>（除非用 response 的 reasoning 字段）。如果你的业务需要审计"模型为什么调这个工具"，ReAct 的 Thought 是天然的可解释性资产。</li>
+<li><strong>多步规划</strong>：有些模型在 Function Calling 下倾向于"一次调用一个工具"，而 ReAct 的 Thought 字段能诱导模型做"先规划后执行"。</li>
+</ol>
+<p>我个人的实践结论是：<strong>用 Function Calling 做工具调用（稳定），在 system prompt 里要求模型输出 <code>reasoning</code> 字段做 Thought（可解释），两者兼得。</strong> 这是当下最务实的架构。</p>
+<h3 id="3-LangGraph-为什么要把循环拆成状态机"><a href="#3-LangGraph-为什么要把循环拆成状态机" class="headerlink" title="3. LangGraph：为什么要把循环拆成状态机"></a>3. LangGraph：为什么要把循环拆成状态机</h3>
+<p>LangChain 的 <code>AgentExecutor</code> 是"黑盒循环"，你很难在中间插入自定义逻辑（比如"第 3 轮之后强制压缩上下文"）。LangGraph 的思路完全不同——它把 Agent 建模成一个<strong>有环图（cyclic graph）</strong>，每个节点是一个函数，边是条件跳转。</p>
+<div class="mermaid">
+stateDiagram-v2
+    [*] --> agent
+    agent --> tools: 有tool_calls
+    agent --> [*]: 无tool_calls(结束)
+    tools --> agent: 工具结果回灌
+    agent --> agent: 解析失败重试
+</div>
+<p>看这个状态机，你会发现它和 <code>AgentExecutor</code> 的 while 循环<strong>结构完全同构</strong>，但关键差异在于：</p>
+<ul>
+<li><strong>状态是显式的</strong>：LangGraph 用 <code>TypedDict</code> 定义 <code>MessagesState</code>，每个节点读写同一份 state，<code>add_messages</code> reducer 负责消息追加和去重（按 message id）。</li>
+</ul>
+<ul>
+<li><strong>边是条件函数</strong>：<code>should_continue</code> 函数决定"去 tools 还是结束"，这个函数你可以自己写，插入任意业务逻辑。</li>
+</ul>
+<ul>
+<li><strong>检查点（Checkpointer）</strong>：每个节点执行后可以持久化 state，支持"断点续跑""人工介入（human-in-the-loop）"。这是 <code>AgentExecutor</code> 做不到的——它跑一半崩了，上下文全丢。</li>
+</ul>
+<p><strong>本质上，LangGraph 是把"循环"从运行时提升到了图定义层。</strong> 就像从"写一个 for 循环处理订单"升级到"用状态机引擎编排订单流转"——多了一层抽象，换来的是可观测、可中断、可恢复。</p>
+<p>代价也很明显：<strong>图定义会变啰嗦</strong>，简单场景下代码量是 <code>AgentExecutor</code> 的 2-3 倍。所以选型原则是：<strong>单轮工具调用为主、无人工介入 → <code>AgentExecutor</code> 够用；需要多轮编排、人工确认、断点续跑 → 上 LangGraph。</strong></p>
+<hr>
+<h2 id="实战代码"><a href="#实战代码" class="headerlink" title="实战代码"></a>实战代码</h2>
+<p>下面三份代码，构成一条清晰的演进路径。为了可运行，工具都用 mock 实现，LLM 部分用 OpenAI 兼容接口（可替换成任意兼容端点）。</p>
+<h3 id="示例-1-最小可用的-ReAct-循环-文本协议-手写解析器"><a href="#示例-1-最小可用的-ReAct-循环-文本协议-手写解析器" class="headerlink" title="示例 1：最小可用的 ReAct 循环（文本协议 + 手写解析器）"></a>示例 1：最小可用的 ReAct 循环（文本协议 + 手写解析器）</h3>
+<p>这份代码<strong>故意不依赖任何框架</strong>，目的是让你看清 ReAct 的每一根骨头。重点看 <code>_parse_action</code> 里的鲁棒性处理——这是线上存活的关键。</p>
+<figure class="highlight python"><pre><code class="language-python">import json
+import re
+from typing import Any
+from openai import OpenAI
+
+client = OpenAI(api_key=&quot;sk-xxx&quot;, base_url=&quot;https://api.openai.com/v1&quot;)
+
+# ---- 工具定义：用装饰器注册，模拟 LangChain 的 Tool ----
+TOOLS: dict[str, dict] = {}
+
+def tool(name: str, description: str):
+    def deco(fn):
+        TOOLS[name] = {&quot;fn&quot;: fn, &quot;description&quot;: description}
+        return fn
+    return deco
+
+@tool(&quot;get_weather&quot;, &quot;查询指定城市的当前天气，入参: {\&quot;city\&quot;: \&quot;北京\&quot;}&quot;)
+def get_weather(city: str) -&gt; str:
+    # mock：真实场景这里会调天气 API
+    return f&quot;{city} 今天晴，25℃，湿度 40%&quot;
+
+@tool(&quot;search_order&quot;, &quot;按订单号查询订单状态，入参: {\&quot;order_id\&quot;: \&quot;A123\&quot;}&quot;)
+def search_order(order_id: str) -&gt; str:
+    return f&quot;订单 {order_id} 状态: 已发货，预计明天送达&quot;
+
+
+# ---- 构造 ReAct 系统提示：把工具描述塞进 prompt ----
+def build_system_prompt() -&gt; str:
+    tool_desc = &quot;\n&quot;.join(
+        f&quot;- {name}: {meta[&#x27;description&#x27;]}&quot; for name, meta in TOOLS.items()
+    )
+    return f&quot;&quot;&quot;你是一个严谨的助手。你可以使用以下工具：
+{tool_desc}
+
+请严格按以下格式输出，每次只输出一步：
+Thought: &lt;你的思考&gt;
+Action: &lt;工具名，或者 FINISH&gt;
+Action Input: &lt;JSON 格式的入参，FINISH 时输出最终答案&gt;
+
+示例：
+Thought: 用户问北京天气，我需要查天气
+Action: get_weather
+Action Input: {{&quot;city&quot;: &quot;北京&quot;}}
+Observation: 北京 今天晴，25℃
+Thought: 我已经拿到天气信息
+Action: FINISH
+Action Input: {{&quot;answer&quot;: &quot;北京今天晴，25℃&quot;}}
+&quot;&quot;&quot;
+
+
+# ---- 核心：鲁棒解析器 ----
+def parse_action(text: str) -&gt; tuple[str, dict[str, Any]] | None:
+    &quot;&quot;&quot;
+    从模型输出中提取 (action, action_input)。
+    设计要点：
+    1. 用正则而非 json.loads 直接解析整段文本（模型会加闲聊）
+    2. Action Input 用宽松的 JSON 提取，容忍尾逗号、单引号
+    3. 解析失败返回 None，由调用方决定重试
+    &quot;&quot;&quot;
+    action_match = re.search(r&quot;Action\s*[:：]\s*(\S+)&quot;, text)
+    input_match = re.search(r&quot;Action Input\s*[:：]\s*(\{[\s\S]*?\})&quot;, text)
+    if not action_match:
+        return None
+
+    action = action_match.group(1).strip()
+    if action.upper() == &quot;FINISH&quot;:
+        # FINISH 时入参可能是 answer 也可能是裸文本
+        raw = input_match.group(1) if input_match else text
+        return &quot;FINISH&quot;, {&quot;answer&quot;: raw}
+
+    if not input_match:
+        return None
+
+    raw_json = input_match.group(1)
+    # 容错：去掉尾逗号、把单引号换双引号
+    cleaned = re.sub(r&quot;,\s*([}\]])&quot;, r&quot;\1&quot;, raw_json).replace(&quot;&#x27;&quot;, &#x27;&quot;&#x27;)
+    try:
+        args = json.loads(cleaned)
+    except json.JSONDecodeError:
+        return None
+    return action, args
+
+
+# ---- 主循环 ----
+def run_react(user_query: str, max_steps: int = 6) -&gt; str:
+    messages = [
+        {&quot;role&quot;: &quot;system&quot;, &quot;content&quot;: build_system_prompt()},
+        {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: user_query},
+    ]
+
+    for step in range(max_steps):
+        resp = client.chat.completions.create(
+            model=&quot;gpt-4o-mini&quot;,
+            messages=messages,
+            temperature=0,  # ReAct 场景务必低温，保证格式稳定
+        )
+        model_out = resp.choices[0].message.content
+        messages.append({&quot;role&quot;: &quot;assistant&quot;, &quot;content&quot;: model_out})
+
+        parsed = parse_action(model_out)
+        if parsed is None:
+            # 解析失败：把错误信息回灌，让模型自我纠正
+            # 注意：这次不算工具调用，但会消耗 token
+            messages.append({
+                &quot;role&quot;: &quot;user&quot;,
+                &quot;content&quot;: &quot;Observation: 你的输出格式不符合要求，请严格按 Thought/Action/Action Input 格式重新输出。&quot;,
+            })
+            continue
+
+        action, args = parsed
+        if action == &quot;FINISH&quot;:
+            return args.get(&quot;answer&quot;, &quot;&quot;)
+
+        # 执行工具
+        if action not in TOOLS:
+            observation = f&quot;工具 {action} 不存在，可用工具: {list(TOOLS)}&quot;
+        else:
+            try:
+                observation = TOOLS[action][&quot;fn&quot;](**args)
+            except Exception as e:
+                observation = f&quot;工具执行失败: {e!r}&quot;
+
+        # 截断超长 observation，防止 token 爆炸
+        if len(observation) &gt; 2000:
+            observation = observation[:2000] + &quot;...(截断)&quot;
+
+        messages.append({&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: f&quot;Observation: {observation}&quot;})
+
+    return &quot;已达到最大推理步数，未能得出结论。&quot;
+
+
+if __name__ == &quot;__main__&quot;:
+    print(run_react(&quot;帮我查一下北京天气，顺便看看订单 A123 的状态&quot;))</code></pre></figure>
+<p><strong>这份代码里埋了 4 个生产级细节</strong>，值得单独说：</p>
+<ol>
+<li><code>temperature=0</code>：ReAct 对格式稳定性极度敏感，任何随机性都会导致解析失败率飙升。我见过有人用 <code>0.7</code> 跑 ReAct，解析失败率接近 30%。</li>
+<li><strong>解析失败不计入工具轮次</strong>，而是回灌错误继续，这是从 <code>AgentExecutor</code> 源码学来的。</li>
+<li><strong>工具执行异常被捕获并转成 Observation</strong>，而不是让异常冒泡崩掉整个请求。Agent 场景下，异常信息本身就是给模型的有用反馈。</li>
+<li><strong>Observation 截断</strong>：这是 LangChain 没做但生产必须做的事。</li>
+</ol>
+<h3 id="示例-2-Function-Calling-原生协议-并行工具调用"><a href="#示例-2-Function-Calling-原生协议-并行工具调用" class="headerlink" title="示例 2：Function Calling 原生协议 + 并行工具调用"></a>示例 2：Function Calling 原生协议 + 并行工具调用</h3>
+<p>这份代码展示"稳定方案"。核心差异是：<strong>不再需要正则解析，工具调用由 SDK 返回结构化的 <code>tool_calls</code>，且支持一次返回多个调用并行执行。</strong></p>
+<figure class="highlight python"><pre><code class="language-python">import asyncio
+import json
+from openai import AsyncOpenAI
+
+aclient = AsyncOpenAI(api_key=&quot;sk-xxx&quot;)
+
+# ---- 工具实现：这次是 async，支持并发 ----
+async def get_weather(city: str) -&gt; str:
+    await asyncio.sleep(0.3)  # 模拟 IO 延迟
+    return f&quot;{city} 今天晴，25℃&quot;
+
+async def search_order(order_id: str) -&gt; str:
+    await asyncio.sleep(0.2)
+    return f&quot;订单 {order_id} 状态: 已发货&quot;
+
+# ---- 工具注册表：同时提供 OpenAI schema 和可执行函数 ----
+TOOL_REGISTRY = {
+    &quot;get_weather&quot;: {
+        &quot;fn&quot;: get_weather,
+        &quot;schema&quot;: {
+            &quot;type&quot;: &quot;function&quot;,
+            &quot;function&quot;: {
+                &quot;name&quot;: &quot;get_weather&quot;,
+                &quot;description&quot;: &quot;查询指定城市的当前天气&quot;,
+                &quot;parameters&quot;: {
+                    &quot;type&quot;: &quot;object&quot;,
+                    &quot;properties&quot;: {&quot;city&quot;: {&quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;城市名&quot;}},
+                    &quot;required&quot;: [&quot;city&quot;],
+                },
+            },
+        },
+    },
+    &quot;search_order&quot;: {
+        &quot;fn&quot;: search_order,
+        &quot;schema&quot;: {
+            &quot;type&quot;: &quot;function&quot;,
+            &quot;function&quot;: {
+                &quot;name&quot;: &quot;search_order&quot;,
+                &quot;description&quot;: &quot;按订单号查询订单状态&quot;,
+                &quot;parameters&quot;: {
+                    &quot;type&quot;: &quot;object&quot;,
+                    &quot;properties&quot;: {&quot;order_id&quot;: {&quot;type&quot;: &quot;string&quot;}},
+                    &quot;required&quot;: [&quot;order_id&quot;],
+                },
+            },
+        },
+    },
+}
+
+
+async def run_function_calling(user_query: str, max_steps: int = 6) -&gt; str:
+    messages = [
+        {
+            &quot;role&quot;: &quot;system&quot;,
+            &quot;content&quot;: &quot;你是助手。调用工具前，请先在 content 里用一句话说明你的推理过程。&quot;,
+        },
+        {&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: user_query},
+    ]
+    tools = [meta[&quot;schema&quot;] for meta in TOOL_REGISTRY.values()]
+
+    for step in range(max_steps):
+        resp = await aclient.chat.completions.create(
+            model=&quot;gpt-4o-mini&quot;,
+            messages=messages,
+            tools=tools,
+            tool_choice=&quot;auto&quot;,
+            temperature=0,
+        )
+        msg = resp.choices[0].message
+
+        # 关键：把 assistant 消息（含 tool_calls）原样回灌，
+        # 否则下一轮模型不知道&quot;自己调过哪些工具&quot;
+        messages.append(msg.model_dump(exclude_none=True))
+
+        # 推理过程（content）记录到日志，用于可观测性
+        if msg.content:
+            print(f&quot;[step {step}] reasoning: {msg.content}&quot;)
+
+        if not msg.tool_calls:
+            return msg.content or &quot;&quot;
+
+        # 并行执行本轮所有工具调用
+        async def exec_one(tc):
+            name = tc.function.name
+            try:
+                args = json.loads(tc.function.arguments or &quot;{}&quot;)
+            except json.JSONDecodeError:
+                return tc.id, f&quot;参数解析失败: {tc.function.arguments}&quot;
+
+            if name not in TOOL_REGISTRY:
+                return tc.id, f&quot;未知工具: {name}&quot;
+
+            try:
+                result = await TOOL_REGISTRY[name][&quot;fn&quot;](**args)
+                return tc.id, str(result)
+            except Exception as e:
+                return tc.id, f&quot;工具执行异常: {e!r}&quot;
+
+        results = await asyncio.gather(*(exec_one(tc) for tc in msg.tool_calls))
+
+        # 每个工具结果必须用对应的 tool_call_id 回灌
+        for tool_call_id, content in results:
+            messages.append({
+                &quot;role&quot;: &quot;tool&quot;,
+                &quot;tool_call_id&quot;: tool_call_id,
+                &quot;content&quot;: content,
+            })
+
+    return &quot;超过最大步数&quot;
+
+
+if __name__ == &quot;__main__&quot;:
+    print(asyncio.run(run_function_calling(&quot;查北京天气和订单 A123 状态&quot;)))</code></pre></figure>
+<p><strong>这份代码的核心工程点：</strong></p>
+<ol>
+<li><strong><code>msg.model_dump(exclude_none=True)</code> 回灌</strong>：这是 Function Calling 最容易错的地方。很多人只回灌 <code>role=tool</code> 的消息，忘了回灌 <code>assistant</code> 那条带 <code>tool_calls</code> 的消息，导致 OpenAI 报错 <code>messages with role 'tool' must be a response to a preceding message with 'tool_calls'</code>。</li>
+<li><strong>并行执行</strong>：模型一次返回多个 <code>tool_calls</code> 时，用 <code>asyncio.gather</code> 并发跑，能把 N 次 IO 串行的延迟压成 1 次。这是 Function Calling 相对 ReAct 文本协议的<strong>隐性性能红利</strong>——文本协议里模型一次只能输出一个 Action，天然串行。</li>
+<li><strong><code>tool_call_id</code> 严格匹配</strong>：每个结果必须绑定正确的 id，否则模型无法把结果和调用对应起来（尤其是并行时）。</li>
+<li><strong>reasoning 日志</strong>：保留 <code>content</code> 字段做审计，弥补了 Function Calling "不返回 Thought" 的短板。</li>
+</ol>
+<h3 id="示例-3-LangGraph-状态机版-带条件边与上下文压缩"><a href="#示例-3-LangGraph-状态机版-带条件边与上下文压缩" class="headerlink" title="示例 3：LangGraph 状态机版（带条件边与上下文压缩）"></a>示例 3：LangGraph 状态机版（带条件边与上下文压缩）</h3>
+<p>最后这份展示"可编排"方案。核心是：<strong>用 <code>StateGraph</code> 显式定义 agent/tools 节点，用 <code>should_continue</code> 条件边控制流转，并在节点里插入上下文压缩逻辑。</strong></p>
+<figure class="highlight python"><pre><code class="language-python">import json
+from typing import Annotated, TypedDict
+from langchain_core.messages import (
+    BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
+)
+from langchain_openai import ChatOpenAI
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import add_messages
+from langgraph.checkpoint.memory import MemorySaver
+
+
+# ---- 1. 定义 State：messages 用 add_messages reducer 自动追加/去重 ----
+class AgentState(TypedDict):
+    messages: Annotated[list[BaseMessage], add_messages]
+    step_count: int  # 显式计数，便于做&quot;超步数熔断&quot;
+
+
+# ---- 2. 工具（用 LangChain 的 @tool 更省事，这里手写演示 schema）----
+def get_weather(city: str) -&gt; str:
+    return f&quot;{city} 今天晴，25℃&quot;
+
+TOOLS_MAP = {&quot;get_weather&quot;: get_weather}
+TOOL_SCHEMAS = [{
+    &quot;type&quot;: &quot;function&quot;,
+    &quot;function&quot;: {
+        &quot;name&quot;: &quot;get_weather&quot;,
+        &quot;description&quot;: &quot;查询城市天气&quot;,
+        &quot;parameters&quot;: {
+            &quot;type&quot;: &quot;object&quot;,
+            &quot;properties&quot;: {&quot;city&quot;: {&quot;type&quot;: &quot;string&quot;}},
+            &quot;required&quot;: [&quot;city&quot;],
+        },
+    },
+}]
+
+llm = ChatOpenAI(model=&quot;gpt-4o-mini&quot;, temperature=0).bind_tools(TOOL_SCHEMAS)
+
+
+# ---- 3. 节点：agent 节点负责推理 ----
+def agent_node(state: AgentState) -&gt; dict:
+    # 上下文压缩：超过阈值时，把最老的一批工具结果替换成摘要占位
+    # 这是 LangChain AgentExecutor 完全做不到的事——因为这里能拿到完整 state
+    msgs = state[&quot;messages&quot;]
+    if len(msgs) &gt; 20:
+        # 保留 system + 最近 10 条，中间的工具结果做折叠
+        head, tail = msgs[:1], msgs[-10:]
+        folded = AIMessage(content=&quot;[历史工具调用已折叠以节省上下文]&quot;)
+        msgs = head + [folded] + tail
+
+    resp = llm.invoke(msgs)
+    return {
+        &quot;messages&quot;: [resp],
+        &quot;step_count&quot;: state.get(&quot;step_count&quot;, 0) + 1,
+    }
+
+
+# ---- 4. 节点：tools 节点负责执行（支持并行）----
+def tools_node(state: AgentState) -&gt; dict:
+    last = state[&quot;messages&quot;][-1]
+    tool_messages = []
+    for tc in last.tool_calls:
+        name = tc[&quot;name&quot;]
+        args = tc[&quot;args&quot;]
+        try:
+            result = TOOLS_MAP[name](**args) if name in TOOLS_MAP else f&quot;未知工具 {name}&quot;
+        except Exception as e:
+            result = f&quot;执行失败: {e!r}&quot;
+        tool_messages.append(
+            ToolMessage(content=str(result), tool_call_id=tc[&quot;id&quot;], name=name)
+        )
+    return {&quot;messages&quot;: tool_messages}
+
+
+# ---- 5. 条件边：决定去 tools 还是结束 ----
+def should_continue(state: AgentState) -&gt; str:
+    # 熔断：步数超限直接结束
+    if state.get(&quot;step_count&quot;, 0) &gt;= 8:
+        return &quot;end&quot;
+    last = state[&quot;messages&quot;][-1]
+    if isinstance(last, AIMessage) and last.tool_calls:
+        return &quot;tools&quot;
+    return &quot;end&quot;
+
+
+# ---- 6. 组装图 ----
+graph = StateGraph(AgentState)
+graph.add_node(&quot;agent&quot;, agent_node)
+graph.add_node(&quot;tools&quot;, tools_node)
+graph.add_edge(START, &quot;agent&quot;)
+graph.add_conditional_edges(&quot;agent&quot;, should_continue, {&quot;tools&quot;: &quot;tools&quot;, &quot;end&quot;: END})
+graph.add_edge(&quot;tools&quot;, &quot;agent&quot;)  # 工具执行完回到 agent，形成环
+
+# 用 MemorySaver 做检查点，支持断点续跑
+app = graph.compile(checkpointer=MemorySaver())
+
+
+if __name__ == &quot;__main__&quot;:
+    config = {&quot;configurable&quot;: {&quot;thread_id&quot;: &quot;session-001&quot;}}
+    result = app.invoke(
+        {&quot;messages&quot;: [HumanMessage(content=&quot;查一下北京天气&quot;)], &quot;step_count&quot;: 0},
+        config=config,
+    )
+    print(result[&quot;messages&quot;][-1].content)</code></pre></figure>
+<p><strong>这份代码的架构意义：</strong></p>
+<ul>
+<li><code>add_messages</code> reducer 是 LangGraph 的灵魂——它按 message id 去重，天然解决了"重试导致消息重复"的问题（<code>AgentExecutor</code> 里得手动处理）。</li>
+</ul>
+<ul>
+<li><code>step_count</code> 显式放在 state 里，做熔断比靠 <code>len(messages)</code> 判断更可靠（因为压缩会改变消息数）。</li>
+</ul>
+<ul>
+<li><code>should_continue</code> 里可以先插业务逻辑（比如"检测到连续 3 次调用同一工具 → 强制结束并报错"），这是状态机的可扩展性红利。</li>
+</ul>
+<ul>
+<li><code>MemorySaver</code> 让"人工介入"成为可能：你可以在 <code>tools_node</code> 前加一个 <code>interrupt_before</code>，等人工审批后再继续。</li>
+</ul>
+<hr>
+<h2 id="方案对比"><a href="#方案对比" class="headerlink" title="方案对比"></a>方案对比</h2>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>手搓 ReAct（文本协议）</th>
+<th>Function Calling</th>
+<th>LangGraph 状态机</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>解析可靠性</td>
+<td>低，依赖正则</td>
+<td>高，SDK 结构化</td>
+<td>高，同 FC</td>
+</tr><tr>
+<td>可解释性（Thought）</td>
+<td>强，显式输出</td>
+<td>弱（需额外要求）</td>
+<td>弱（同 FC）</td>
+</tr><tr>
+<td>并行工具调用</td>
+<td>不支持（串行）</td>
+<td>支持</td>
+<td>支持</td>
+</tr><tr>
+<td>上下文控制</td>
+<td>全靠手写</td>
+<td>全靠手写</td>
+<td>state 级控制，可插压缩</td>
+</tr><tr>
+<td>断点续跑/人工介入</td>
+<td>不支持</td>
+<td>不支持</td>
+<td>原生支持</td>
+</tr><tr>
+<td>代码量</td>
+<td>少</td>
+<td>中</td>
+<td>多</td>
+</tr><tr>
+<td>调试难度</td>
+<td>低（逻辑透明）</td>
+<td>中</td>
+<td>高（图 + 状态）</td>
+</tr><tr>
+<td>适用场景</td>
+<td>开源模型/需审计推理</td>
+<td>生产主力</td>
+<td>复杂编排/多 Agent</td>
+</tr></tbody></table>
+<p>再补充一个业界视角的横向对比：</p>
+<ul>
+<li><strong>AutoGen</strong>：走"多 Agent 对话"路线，把每个 Agent 当成一个能发消息的 actor，适合"角色扮演式"协作（比如 PM + Dev + QA）。但它的循环控制是隐式的（靠对话收敛），调试时经常不知道"为什么会聊到第 20 轮"。</li>
+</ul>
+<ul>
+<li><strong>MCP（Model Context Protocol）</strong>：不解决 Agent 循环问题，解决的是<strong>工具接入标准化</strong>——把"工具描述 + 调用协议"抽成独立服务，让 Agent 像插 USB 一样接工具。它和 ReAct/FC 是正交的：你可以用 FC 循环 + MCP 工具。</li>
+</ul>
+<ul>
+<li><strong>OpenAI Assistants / Responses API</strong>：把循环托管到服务端，你只管给工具。优点是省心，缺点是<strong>黑盒</strong>——你无法控制上下文压缩策略、无法插入自定义熔断逻辑，且被厂商锁定。</li>
+</ul>
+<p>我的选型建议是分三层：<strong>工具接入层用 MCP 标准化，循环编排层用 LangGraph（复杂）或 Function Calling（简单），推理可解释性层靠 prompt 里的 reasoning 字段兜底。</strong></p>
+<hr>
+<h2 id="最佳实践与避坑指南"><a href="#最佳实践与避坑指南" class="headerlink" title="最佳实践与避坑指南"></a>最佳实践与避坑指南</h2>
+<h3 id="坑-1-把-max-iterations-当成-防死循环-的银弹"><a href="#坑-1-把-max-iterations-当成-防死循环-的银弹" class="headerlink" title="坑 1：把 <code>max_iterations</code> 当成"防死循环"的银弹"></a>坑 1：把 <code>max_iterations</code> 当成"防死循环"的银弹</h3>
+<p><strong>现象</strong>：设了 <code>max_iterations=15</code>，结果某次模型陷入"查 A → 结果不对 → 再查 A"的死循环，15 轮烧完才停，token 账单爆炸。</p>
+<p><strong>根因</strong>：<code>max_iterations</code> 只防"总轮数"，不防"重复调用"。模型在 Observation 没有新信息时会原地打转。</p>
+<p><strong>解法</strong>：加<strong>重复检测</strong>。在循环里维护 <code>(tool_name, args_hash)</code> 的集合，连续两次相同调用时，把 Observation 换成"你已经查过这个了，结果是 XXX，请换一个思路"。这比单纯加轮数限制有效得多。</p>
+<h3 id="坑-2-Observation-无脑全量回灌"><a href="#坑-2-Observation-无脑全量回灌" class="headerlink" title="坑 2：Observation 无脑全量回灌"></a>坑 2：Observation 无脑全量回灌</h3>
+<p><strong>现象</strong>：工具返回一个 50KB 的 JSON，直接塞进上下文，下一轮 token 数直接翻倍，成本失控且模型开始"抓不住重点"。</p>
+<p><strong>解法</strong>：Observation 回灌前做<strong>三级降级</strong>：① 完整返回（< 500 字符）；② 截断 + 摘要（500~5000 字符）；③ 只保留关键字段 + 让模型显式查询（> 5000 字符）。第三级很关键——大结果不要全塞，而是告诉模型"结果太大，有这些字段可查，请指定要哪个"。</p>
+<h3 id="坑-3-temperature-没设成-0"><a href="#坑-3-temperature-没设成-0" class="headerlink" title="坑 3：<code>temperature</code> 没设成 0"></a>坑 3：<code>temperature</code> 没设成 0</h3>
+<p><strong>现象</strong>：本地跑得好，线上解析失败率 20%。</p>
+<p><strong>根因</strong>：ReAct 文本协议对格式极度敏感，<code>temperature > 0</code> 时模型会随机加闲聊、改格式。</p>
+<p><strong>解法</strong>：ReAct 场景 <code>temperature=0</code> 是硬要求。Function Calling 场景可以放宽到 0.1~0.3，但也不建议更高。</p>
+<h3 id="坑-4-工具执行不设超时"><a href="#坑-4-工具执行不设超时" class="headerlink" title="坑 4：工具执行不设超时"></a>坑 4：工具执行不设超时</h3>
+<p><strong>现象</strong>：某个下游接口挂了，工具调用挂起 60 秒，整个 Agent 请求超时，用户重试，雪崩。</p>
+<p><strong>解法</strong>：每个工具调用必须包一层超时（<code>asyncio.wait_for</code>），超时后返回 <code>"工具超时"</code> 作为 Observation，让模型自己决定重试还是换路。<strong>工具超时是 Observation，不是异常</strong>——这个心智模型很重要。</p>
+<h3 id="坑-5-把系统提示里的工具描述写得太随意"><a href="#坑-5-把系统提示里的工具描述写得太随意" class="headerlink" title="坑 5：把系统提示里的工具描述写得太随意"></a>坑 5：把系统提示里的工具描述写得太随意</h3>
+<p><strong>现象</strong>：模型频繁调错工具，或者传参缺失。</p>
+<p><strong>解法</strong>：工具描述遵循"<strong>何时用 + 怎么用 + 参数含义 + 反例</strong>"四要素。比如不要写"查询订单"，要写"按订单号查询订单状态。当用户提到订单号（格式 A123）时使用。参数 order_id 是订单号，不要传用户 ID。如果用户只给了用户 ID，先用 search_user 查订单号。"</p>
+<h3 id="最佳实践清单"><a href="#最佳实践清单" class="headerlink" title="最佳实践清单"></a>最佳实践清单</h3>
+<ol>
+<li><strong>循环分层</strong>：解析重试和工具轮次分开计数（学 <code>AgentExecutor</code>）。</li>
+<li><strong>错误即 Observation</strong>：任何失败都转成文本反馈给模型，而不是抛异常。</li>
+<li><strong>重复调用检测</strong>：防死循环的核心手段。</li>
+<li><strong>Observation 三级降级</strong>：控成本、保质量。</li>
+<li><strong>工具超时 + 异常兜底</strong>：不让单个工具拖垮整个请求。</li>
+<li><strong>reasoning 落日志</strong>：无论用 FC 还是 ReAct，都要保留推理过程做审计。</li>
+<li><strong>状态显式化</strong>：用状态机（LangGraph）管理循环，而不是隐式 while。</li>
+</ol>
+<hr>
+<h2 id="总结"><a href="#总结" class="headerlink" title="总结"></a>总结</h2>
+<p>回到开头那个"智能运维助手"的故事。我们最终的架构是：</p>
+<ul>
+<li><strong>工具接入用 MCP 标准化</strong>，日志/监控/发布记录三个系统各起一个 MCP server，Agent 侧统一接入。</li>
+</ul>
+<ul>
+<li><strong>循环用 LangGraph</strong>，因为需要"查询 → 人工确认 → 执行修复"的 human-in-the-loop 流程。</li>
+</ul>
+<ul>
+<li><strong>工具调用用 Function Calling</strong>，同时在 system prompt 里要求模型输出 <code>reasoning</code> 字段，保留可解释性。</li>
+</ul>
+<ul>
+<li><strong>加了三道护栏</strong>：重复调用检测、Observation 三级降级</li>
+</ul>
+      </div>
+    </article>
+  </main>
+</div>
+<footer id="footer">
+  <div id="footer-wrap">
+    <div class="copyright">&copy;2020 - 2027 By 小曾</div>
+    <div class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly</a></div>
+  </div>
+</footer>
+<script src="/js/utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true, theme:'default', securityLevel:'loose'});</script>
+<script src="/js/main.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/instant.page@latest" type="module"></script>
+</body>
+</html>

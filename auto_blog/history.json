@@ -958,6 +958,13 @@
       "subtopic": "函数调用 Function Calling 原理与实现",
       "date": "2027-01-01",
       "url": "/2027/01/02/别让大模型“赤手空拳”上阵：从源码级拆解 Function Calling 的协议设计与工程落地/"
+    },
+    {
+      "title": "别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地",
+      "category": "ai-agent",
+      "subtopic": "从零构建一个 AI Agent：ReAct 模式与工具调用全解析",
+      "date": "2027-01-02",
+      "url": "/2027/01/03/别再用 while 循环手搓 Agent 了：从 ReAct 源码拆解到工具调用的工程化落地/"
     }
   ],
   "used_subtopics": {
@@ -1157,6 +1164,7 @@
     "Agent 的可观测性：LangSmith/LangFuse 全链路追踪": "1377322c7f5e1169e5feabae7422d7859a737b30a039a6df96e00b9fed05e543",
     "Serverless 与 Knative：事件驱动弹性伸缩": "d04a88e73b3ccd1c2ed6528438eab3000144bd6b55e2e2f35e1709ddf3077253",
     "系统稳定性建设：混沌工程与容灾演练": "d503d7380f4059d92692385316ba7b628b9ddd48787b7f1b46d932cf6252d2a0",
-    "函数调用 Function Calling 原理与实现": "222eb8c5f079ea40d7858d63cc28aae9cc54e3f4c3dfc45ae14e7bae33110713"
+    "函数调用 Function Calling 原理与实现": "222eb8c5f079ea40d7858d63cc28aae9cc54e3f4c3dfc45ae14e7bae33110713",
+    "从零构建一个 AI Agent：ReAct 模式与工具调用全解析": "8a5e99406920a3f1e885bd1372a1970c84ae5eea79ac0febfb04ecd7b4a694b2"
   }
 }
